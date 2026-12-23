@@ -1,0 +1,19 @@
+name: CatArmor
+version: '${project.version}'
+main: dev.catarmor.CatArmor
+api-version: '1.21.4'
+description: 3D armor from Blockbench models, with flat armor for every client that cannot show it
+# Packs have to be in place before these plugins build theirs
+load: STARTUP
+loadbefore: [Nexo, ItemsAdder, CraftEngine]
+commands:
+  catarmor:
+    description: Rebuild the pack, get armor, find out why a player does not see 3D armor
+    usage: |
+      /<command> give <player> <set> [piece]
+      /<command> check <player>
+      /<command> reload
+    permission: catarmor.admin
+permissions:
+  catarmor.admin:
+    default: op

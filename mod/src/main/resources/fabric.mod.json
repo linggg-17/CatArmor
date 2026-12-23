@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "catarmor",
+  "version": "0.1.0",
+  "name": "CatArmor",
+  "description": "Draws the 3D armor of CatArmor servers as real models, so it also works with shader packs. Without this mod the server's resource pack still shows armor.",
+  "license": "MIT",
+  "environment": "client",
+  "mixins": ["catarmor.mixins.json"],
+  "accessWidener": "catarmor.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.17.0",
+    "minecraft": "1.21.11"
+  }
+}

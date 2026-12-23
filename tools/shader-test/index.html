@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<!-- Runs the real 1.21.11 shader files in WebGL2 on vanilla armor geometry and compares every pixel with the .bbmodel drawn as plain triangles.
+     Needs: vanilla/*.glsl (shader includes from your own client jar), model.bbmodel, and target/pack made by mvn test -Dcatarmor.model=...
+     Serve the repository root and open tools/shader-test/index.html?set=<model name> -->
+<meta charset="utf-8"><title>CatArmor shader test</title>
+<style>body{background:#222;color:#ddd;font:13px monospace;margin:8px}canvas{margin:2px;background:#445}pre{white-space:pre-wrap}</style>
+<div id="out"></div><pre id="log"></pre>
+<script type="module">
+const SET = new URLSearchParams(location.search).get('set') || 'model', N = 480, FRAME = 7;
+const text = u => fetch(u, {cache: 'no-store'}).then(r => { if (!r.ok) throw Error(u + ' ' + r.status); return r.text(); });
+const image = u => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(Error(u)); i.src = u; });
+
+// ---- small matrix kit, column major
+const mul = (a, b) => { const r = new Float64Array(16); for (let c = 0; c < 4; c++) for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) r[c * 4 + i] += a[k * 4 + i] * b[c * 4 + k]; return r; };
+const chain = (...m) => m.reduce(mul), I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const T = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1], S = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+const R = (axis, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return axis == 'x' ? [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1] : axis == 'y' ? [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1] : [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
+const zyx = r => chain(R('z', r[2]), R('y', r[1]), R('x', r[0]));
+const pt = (m, p, w = 1) => [0, 1, 2].map(i => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i] * w);
+const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+const persp = (fov, n, f) => { const t = 1 / Math.tan(fov * Math.PI / 360); return [t, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; };
+const ortho = (h, n, f) => [1 / h, 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, -2 / (f - n), 0, 0, 0, -(f + n) / (f - n), 1];
+
+// ---- vanilla humanoid armor: ModelPart.Cube vertex order, mirrored left limbs
+const PIVOT = {body: [0, 0, 0], right_arm: [-5, 2, 0], left_arm: [5, 2, 0], right_leg: [-1.9, 12, 0], left_leg: [1.9, 12, 0]};
+const BOX = {body: [16, 16, -4, 0, 8, 0], right_arm: [40, 16, -3, -2, 4, 0], left_arm: [40, 16, -1, -2, 4, 1], right_leg: [0, 16, -2, 0, 4, 0], left_leg: [0, 16, -2, 0, 4, 1]};
+function vanilla(part, inflate, pose, out) {
+  const [u, v, bx, by, w, mirror] = BOX[part], h = 12, d = 4;
+  let x0 = bx - inflate, y0 = by - inflate, z0 = -2 - inflate, x1 = bx + w + inflate, y1 = by + h + inflate, z1 = 2 + inflate;
+  if (mirror) [x0, x1] = [x1, x0];
+  const P = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+  const Q = [[[5, 4, 0, 1], u + d, v, u + d + w, v + d, [0, -1, 0]], [[2, 3, 7, 6], u + d + w, v + d, u + d + 2 * w, v, [0, 1, 0]], [[0, 4, 7, 3], u, v + d, u + d, v + d + h, [-1, 0, 0]],
+    [[1, 0, 3, 2], u + d, v + d, u + d + w, v + d + h, [0, 0, -1]], [[5, 1, 2, 6], u + d + w, v + d, u + 2 * d + w, v + d + h, [1, 0, 0]], [[4, 5, 6, 7], u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h, [0, 0, 1]]];
+  for (const [ids, u1, v1, u2, v2, n] of Q) {
+    let q = [[u2, v1], [u1, v1], [u1, v2], [u2, v2]].map((t, i) => [P[ids[i]], t]); if (mirror) q.reverse();
+    const nn = norm(pt(pose.normal, mirror ? [-n[0], n[1], n[2]] : n, 0));
+    for (const [p, t] of q) out.push(...pt(pose.m, p.map(c => c / 16)), t[0] / 64, t[1] / 32, ...nn);
+  }
+}
+const PIECES = {chestplate: [['body', 1], ['right_arm', 1], ['left_arm', 1]], leggings: [['body', .5], ['right_leg', .4], ['left_leg', .4]], boots: [['right_leg', .9], ['left_leg', .9]]};
+const BONE = {body: 'body', waist: 'body', right_arm: 'right_arm', left_arm: 'left_arm', right_leg: 'right_leg', left_leg: 'left_leg', right_boot: 'right_leg', left_boot: 'left_leg'};
+
+// ---- the .bbmodel as triangles, read on its own without the Java code
+const SIDE = {north: [[1, 1, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0]], south: [[0, 1, 1], [1, 1, 1], [1, 0, 1], [0, 0, 1]], east: [[1, 1, 1], [1, 1, 0], [1, 0, 0], [1, 0, 1]],
+  west: [[0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]], up: [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], down: [[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]]};
+const NORMAL = {north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0], up: [0, 1, 0], down: [0, -1, 0]};
+function reference(j, poses) {
+  const by = Object.fromEntries(j.elements.map(e => [e.uuid, e])), batches = {};
+  const around = (o, r) => chain(T(...o), zyx(r || [0, 0, 0]), T(...o.map(x => -x)));
+  const walk = (n, m, bone) => { m = mul(m, around(n.origin || [0, 0, 0], n.rotation)); for (const c of n.children) typeof c == 'string' ? cube(by[c], m, bone) : walk(c, m, bone); };
+  const cube = (e, m, bone) => {
+    m = mul(m, around(e.origin, e.rotation)); const pose = poses[bone], pv = PIVOT[bone];
+    const place = p => { const q = pt(m, p); return pt(pose.m, [(-q[0] - pv[0]) / 16, (24 - q[1] - pv[1]) / 16, q[2] / 16]); };
+    const [a, b] = [e.from, e.to];
+    for (const s in SIDE) {
+      const f = e.faces[s]; if (!f || f.texture == null) continue;
+      const t = j.textures[f.texture], n = pt(m, NORMAL[s], 0), flat = SIDE[s].every(c => c.every((x, d) => NORMAL[s][d] == 0 || a[d] == b[d])), nn = norm(pt(pose.normal, [-n[0], -n[1], n[2]], 0)).map(x => flat ? x * 2 : x); // length 2: sheet without thickness
+      const uv = [[f.uv[0], f.uv[1]], [f.uv[2], f.uv[1]], [f.uv[2], f.uv[3]], [f.uv[0], f.uv[3]]].map(([x, y]) => [x / t.uv_width, y / t.uv_height]);
+      const k = (f.rotation || 0) / 90, out = batches[f.texture] ||= [];
+      SIDE[s].forEach((c, i) => out.push(...place(c.map((x, d) => x ? b[d] : a[d])), ...uv[(i + 4 - k) % 4], ...nn));
+    }
+  };
+  for (const n of j.outliner) if (BONE[n.name]) walk(n, I, BONE[n.name]);
+  return batches;
+}
+
+// ---- WebGL
+const cv = document.createElement('canvas'); cv.width = cv.height = N;
+const gl = cv.getContext('webgl2', {antialias: false, preserveDrawingBuffer: true, alpha: false});
+const log = s => { document.getElementById('log').textContent += s + '\n'; };
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [k, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const o = gl.createShader(k); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); gl.attachShader(p, o); }
+  ['Position', 'Color', 'UV0', 'UV1', 'UV2', 'Normal'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p)); return p;
+}
+function tex(img) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return t; }
+const flatTex = (r, g, b) => tex(new ImageData(new Uint8ClampedArray([r, g, b, 255]), 1, 1));
+function quads(data) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STREAM_DRAW);
+  for (const [i, n, o] of [[0, 3, 0], [2, 2, 12], [5, 3, 20]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, o); }
+  gl.vertexAttrib4f(1, 1, 1, 1, 1); gl.vertexAttribI4i(3, 0, 0, 0, 0); gl.vertexAttribI4i(4, 0, 0, 0, 0);
+  const n = data.length / 32, idx = []; for (let i = 0; i < n; i++) idx.push(...[0, 1, 2, 2, 3, 0].map(k => k + i * 4));
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STREAM_DRAW); return () => { gl.bindVertexArray(v); gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0); };
+}
+const ubo = {}; ['DynamicTransforms', 'Projection', 'Lighting', 'Fog', 'Globals'].forEach((n, i) => ubo[n] = [i, gl.createBuffer()]);
+const setUbo = (n, a) => { gl.bindBuffer(gl.UNIFORM_BUFFER, ubo[n][1]); gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array(a), gl.STREAM_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, ubo[n][0], ubo[n][1]); };
+function use(p) {
+  gl.useProgram(p); for (const n in ubo) { const i = gl.getUniformBlockIndex(p, n); if (i != gl.INVALID_INDEX) gl.uniformBlockBinding(p, i, ubo[n][0]); }
+  ['Sampler0', 'Sampler1', 'Sampler2'].forEach((n, i) => gl.uniform1i(gl.getUniformLocation(p, n), i));
+}
+const L0 = norm([.2, 1, -.7]), L1 = norm([-.2, 1, .7]);
+function scene(view) {
+  setUbo('DynamicTransforms', [...view.mv, 1, 1, 1, 1, 0, 0, 0, 0, ...I]); setUbo('Projection', view.proj);
+  setUbo('Lighting', [...L0, 0, ...L1, 0]); setUbo('Fog', [.5, .6, .7, 1, 1e5, 2e5, 1e5, 2e5, 1e5, 1e5, 0, 0]); setUbo('Globals', [0, 0, 0, 0, 0, 0, 0, 0, N, N, new URLSearchParams(location.search).get('flat') ? 0 : .75, (FRAME * 2 + .5) / 24000, 0, 0, 0, 0]);
+  gl.viewport(0, 0, N, N); gl.clearColor(.27, .27, .33, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
+}
+const bind = (i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); };
+const grab = () => { const p = new Uint8Array(N * N * 4); gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, p); return p; };
+
+let [vsh, fsh, ...inc] = await Promise.all(['entity.vsh', 'entity.fsh'].map(f => text('../../src/main/resources/shaders/1_21_11/' + f)).concat(['light', 'fog', 'dynamictransforms', 'projection', 'globals'].map(f => text('vanilla/' + f + '.glsl'))));
+const includes = {light: inc[0], fog: inc[1], dynamictransforms: inc[2], projection: inc[3], globals: inc[4]};
+const CD = !new URLSearchParams(location.search).get('nocd') && gl.getExtension('EXT_conservative_depth');
+const es = (s, defs) => `#version 300 es\n${CD ? '#extension GL_EXT_conservative_depth : enable\n' : ''}precision highp float;precision highp int;precision highp sampler2D;\n${defs}` + s.replace(/#version \d+/g, '').replace(/#extension GL_ARB.*/g, '').replace(/defined\(GL_ARB_conservative_depth\)/g, CD ? '1' : '0').replace(/#moj_import <minecraft:(\w+)\.glsl>/g, (_, n) => includes[n].replace(/#version \d+/g, ''));
+const ARMOR = '#define ALPHA_CUTOUT 0.1\n#define NO_OVERLAY\n#define PER_FACE_LIGHTING\n';
+const armor = program(es(vsh, ARMOR), es(fsh, ARMOR)); program(es(vsh, ''), es(fsh, '')); // the second one: other pipelines still compile
+const counter = program(es(vsh, ARMOR), es(fsh, ARMOR).replace(/void main\(\) \{/, 'void main() { if (caLimb.x < 0) discard; gl_FragDepth = 0.5; fragColor = vec4(1.0 / 255.0); return;'));
+const refVs = `#version 300 es
+in vec3 Position; in vec2 UV0; in vec3 Normal; out vec2 uv; out vec3 n; out vec3 p; uniform mat4 M;
+void main(){ uv = UV0; n = Normal; p = Position; gl_Position = M * vec4(Position, 1.0); }`;
+const refFs = `#version 300 es
+precision highp float; in vec2 uv; in vec3 n; in vec3 p; uniform sampler2D Sampler0, Sampler1; uniform float frames, frame, hasGlow; uniform vec3 eye, dir, l0, l1; uniform float flat_; out vec4 c;
+void main(){ ivec2 s = textureSize(Sampler0, 0); ivec2 t = ivec2(floor(uv * vec2(s.x, float(s.y) / frames))); t = clamp(t, ivec2(0), ivec2(s.x, s.y / int(frames)) - 1); t.y += int(frame) * (s.y / int(frames));
+ vec4 b = texelFetch(Sampler0, t, 0), g = hasGlow > 0.5 ? texelFetch(Sampler1, t, 0) : vec4(0.0); if (b.a < 0.1 && g.a < 0.1) discard;
+ vec3 m = normalize(n), ray = flat_ > 0.5 ? dir : p - eye; if (dot(m, ray) > 0.0) { if (dot(n, n) > 2.0) discard; m = -m; }
+ float light = min(1.0, (max(0.0, dot(l0, m)) + max(0.0, dot(l1, m))) * 0.6 + 0.4); c = g.a >= 0.1 ? vec4(g.rgb, 1.0) : vec4(b.rgb * light, 1.0); }`;
+const ref = program(refVs, refFs);
+
+const model = JSON.parse(await text('model.bbmodel'));
+const pieces = {}; for (const [n, l] of [['chestplate', 'humanoid'], ['leggings', 'humanoid_leggings'], ['boots', 'humanoid']]) pieces[n] = tex(await image(`../../target/pack/assets/catarmor/textures/entity/equipment/${l}/${SET}_${n}.png`));
+const names = model.textures.map(t => t.name), modelTex = []; for (const t of model.textures) modelTex.push(tex(await image(t.source)));
+const white = flatTex(255, 255, 255), skin = flatTex(190, 150, 120);
+
+function poses(angles, entity) {
+  const o = {}; for (const b in PIVOT) { const m = chain(entity, T(...PIVOT[b].map(x => x / 16)), zyx(angles[b] || [0, 0, 0])); o[b] = {m, normal: normalMatrix(m)}; } return o;
+}
+const normalMatrix = m => { const s = Math.hypot(m[0], m[1], m[2]); const c = [m.slice(0, 3), m.slice(4, 7), m.slice(8, 11)]; return [...c[0], 0, ...c[1], 0, ...c[2], 0, 0, 0, 0, 1].map(x => x / s); }; // uniform scale: columns keep their direction, mirrored or not
+const inv = m => { const a = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]], t = [m[12], m[13], m[14]]; return [0, 1, 2].map(i => -(a[i] * t[0] + a[3 + i] * t[1] + a[6 + i] * t[2])); }; // camera position of a rigid view matrix
+
+const BOB = chain(T(.05, -.06, 0), R('z', 2.5), R('x', 3)), eyeOf = v => inv(v.bob ? mul(BOB, v.mv) : v.mv);
+const WALK = {right_arm: [40, 0, 5], left_arm: [-40, 0, -5], right_leg: [-35, 0, 0], left_leg: [35, 0, 0]}, WILD = {body: [28, 15, 0], right_arm: [-120, 30, 20], left_arm: [-15, -40, -60], right_leg: [-80, 18, 5], left_leg: [-80, -18, -5]};
+const player = (yaw, x, y, z) => chain(T(x, y, z), R('y', 180 - yaw), S(-.9375, -.9375, .9375), T(0, -1.501, 0));
+const cam = (yaw, pitch) => chain(R('x', pitch), R('y', yaw));
+const VIEWS = {
+  front: {pose: {}, entity: player(180, 0, -1, -2.6), mv: cam(0, 5), proj: persp(70, .05, 500)},
+  back_walk: {pose: WALK, entity: player(20, .3, -1.2, -2.4), mv: cam(0, 8), proj: persp(70, .05, 500)},
+  above: {pose: WALK, entity: player(130, .2, -3, -1.6), mv: cam(5, 55), proj: persp(70, .05, 500)},
+  wild: {pose: WILD, entity: player(215, -.2, -1, -2.6), mv: cam(0, 0), proj: persp(70, .05, 500)},
+  close: {pose: WILD, entity: player(160, .1, -1.3, -1.0), mv: cam(0, 0), proj: persp(90, .05, 500)},
+  corner: {pose: WALK, entity: player(200, 2.6, 0, -2.6), mv: cam(0, 0), proj: persp(100, .05, 500)},
+  bobbing: {pose: WALK, entity: player(150, .1, -1.1, -1.9), mv: cam(0, 5), proj: mul(persp(70, .05, 500), BOB), bob: true},
+  touching: {pose: {}, entity: player(170, .2, -1.4, -.45), mv: cam(20, 10), proj: persp(110, .05, 500)},
+  far: {pose: WALK, entity: player(200, 3, -1.5, -60), mv: cam(0, 0), proj: persp(4, .05, 500)},
+  inventory: {pose: {body: [0, 10, 0]}, entity: chain(T(0, .95, -4), S(1, -1, 1), S(.9375, .9375, -.9375), R('y', 25), S(1, 1, 1)), mv: [...I], proj: ortho(1.3, 0, 100), flat: true},
+};
+function render(name, player3d = true, only) {
+  const view = VIEWS[name], ps = poses(view.pose, view.entity), result = {};
+  const P = mul(view.proj, view.mv);
+  scene(view); use(armor); bind(1, white); bind(2, white);
+  if (player3d) { const d = []; for (const b in BOX) vanilla(b, 0, ps[b], d); bind(0, skin); quads(d)(); }
+  for (const n in PIECES) if (!only || only == n) { const d = []; for (const [b, i] of PIECES[n]) vanilla(b, i, ps[b], d); bind(0, pieces[n]); quads(d)(); }
+  if (gl.getError()) throw Error('GL error'); return grab();
+}
+function renderRef(name, player3d = true) {
+  const view = VIEWS[name], ps = poses(view.pose, view.entity); scene(view);
+  if (player3d) { use(armor); bind(1, white); bind(2, white); const d = []; for (const b in BOX) vanilla(b, 0, ps[b], d); bind(0, skin); quads(d)(); }
+  gl.useProgram(ref); const u = n => gl.getUniformLocation(ref, n);
+  gl.uniform1i(u('Sampler0'), 0); gl.uniform1i(u('Sampler1'), 1); gl.uniformMatrix4fv(u('M'), false, new Float32Array(mul(view.proj, view.mv))); gl.uniform3f(u('eye'), ...eyeOf(view)); gl.uniform3f(u('dir'), 0, 0, -1); gl.uniform1f(u('flat_'), view.flat ? 1 : 0); gl.uniform3f(u('l0'), ...L0); gl.uniform3f(u('l1'), ...L1);
+  const b = reference(model, ps);
+  for (const i in b) { const t = model.textures[i], g = names.indexOf(t.name.replace('.png', '_e.png')), frames = Math.round(t.height / (t.width * t.uv_height / t.uv_width)); bind(0, modelTex[i]); bind(1, g < 0 ? white : modelTex[g]); gl.uniform1f(u('hasGlow'), g < 0 ? 0 : 1); gl.uniform1f(u('frames'), frames); gl.uniform1f(u('frame'), Math.floor(FRAME * 2 / (t.frame_time || 1)) % frames); quads(b[i])(); }
+  return grab();
+}
+const show = (p, title) => { const c = document.createElement('canvas'); c.width = c.height = N; c.title = title; const d = new ImageData(N, N); for (let y = 0; y < N; y++) d.data.set(p.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4); c.getContext('2d').putImageData(d, 0, 0); document.getElementById('out').append(c); };
+const results = {};
+for (const name of (new URLSearchParams(location.search).get('views') || Object.keys(VIEWS).join()).split(',')) {
+  const a = render(name), b = renderRef(name), diff = new Uint8Array(a.length); let seen = 0, wrong = 0;
+  for (let i = 0; i < a.length; i += 4) { const bg = Math.abs(b[i] - 69) + Math.abs(b[i + 1] - 69) + Math.abs(b[i + 2] - 84) < 4; if (!bg) seen++; const e = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (e > 6) wrong++; diff[i] = e > 6 ? 255 : 0; diff[i + 1] = bg ? 0 : 60; diff[i + 3] = 255; }
+  results[name] = {seen, wrong, percent: +(100 * wrong / seen).toFixed(2)}; log(name + '  ' + JSON.stringify(results[name]));
+  show(a, name + ' shader'); show(b, name + ' model'); show(diff, name + ' difference'); document.getElementById('out').append(document.createElement('br'));
+}
+// ?fuzz=200: random poses, cameras and sizes; looks for armor cut off by a cover that is too small
+const fuzz = +new URLSearchParams(location.search).get('fuzz'); let seed = 1; const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * seed / 2147483647; };
+let worst = [];
+for (let k = 0; k < fuzz; k++) {
+  const e = () => [rnd(-120, 60), rnd(-60, 60), rnd(-60, 60)], z = -(rnd(0, 1) ** 2 * 6 + .5), size = rnd(.3, 1.066);
+  VIEWS.fuzz = {pose: {body: [rnd(-10, 40), rnd(-40, 40), rnd(-10, 10)], right_arm: e(), left_arm: e(), right_leg: e(), left_leg: e()}, entity: chain(T(rnd(-1, 1) * -z * .8, rnd(-1.6, .4), z), S(size, size, size), R('x', rnd(-90, 90) * (k % 3 == 0)), player(rnd(0, 360), 0, 0, 0)), mv: cam(rnd(-20, 20), rnd(-60, 60) * (k % 2)), proj: persp(rnd(30, 110), .05, 500)};
+  const a = render('fuzz', false), b = renderRef('fuzz', false); let seen = 0, wrong = 0;
+  for (let i = 0; i < a.length; i += 4) { if (Math.abs(b[i] - 69) + Math.abs(b[i + 1] - 69) + Math.abs(b[i + 2] - 84) > 3) { seen++; if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 6) wrong++; } }
+  if (seen > 500) worst.push([+(100 * wrong / seen).toFixed(2), k, seen]);
+}
+if (fuzz) { worst.sort((a, b) => b[0] - a[0]); log(`fuzz: ${worst.length} views with armor, worst [% wrong, view, pixels]: ${JSON.stringify(worst.slice(0, 8))}`); }
+// ?bench=1: GPU time per 1920x1080 frame, timed with readPixels so the work is really finished
+if (new URLSearchParams(location.search).get('bench')) {
+  const proj = persp(70, .05, 500); proj[0] *= 1080 / 1920;
+  for (const [title, crowd] of [['1 player, 2 blocks away', [[0, -2]]], ['10 players, 4-8 blocks', [...Array(10)].map((_, i) => [(i % 5 - 2) * 1.6, -4 - (i / 5 | 0) * 4])], ['50 players, 5-23 blocks', [...Array(50)].map((_, i) => [(i % 10 - 4.5) * 1.5, -5 - (i / 10 | 0) * 4.5])]]) {
+    cv.width = 1920; cv.height = 1080; const list = {skin: [], chestplate: [], leggings: [], boots: []};
+    for (const [x, z] of crowd) { const ps = poses(WALK, player(180 + x * 20, x, -1.2, z)); for (const b in BOX) vanilla(b, 0, ps[b], list.skin); for (const n in PIECES) for (const [b, i] of PIECES[n]) vanilla(b, i, ps[b], list[n]); }
+    const time = names => { const draws = names.map(n => [n == 'skin' ? skin : pieces[n], quads(list[n])]); const px = new Uint8Array(4); let t0;
+      for (let f = 0; f < 45; f++) { if (f == 5) t0 = performance.now(); scene({mv: cam(0, 5), proj}); gl.viewport(0, 0, 1920, 1080); use(armor); bind(1, white); bind(2, white); for (const [t, d] of draws) { bind(0, t); d(); } gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / 40; };
+    const count = () => { scene({mv: cam(0, 5), proj}); gl.viewport(0, 0, 1920, 1080); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); use(counter); for (const n in PIECES) { bind(0, pieces[n]); quads(list[n])(); } gl.disable(gl.BLEND); const p = new Uint8Array(1920 * 1080 * 4); gl.readPixels(0, 0, 1920, 1080, gl.RGBA, gl.UNSIGNED_BYTE, p); let a = 0; for (let i = 0; i < p.length; i += 4) a += p[i]; return a; };
+    log(`  cover pixels: ${(count() / 1e6).toFixed(2)} M`);
+    const base = time(['skin']); log(`${title}: +${(time(['skin', 'chestplate', 'leggings', 'boots']) - base).toFixed(2)} ms per frame`);
+  }
+}
+const dbg = gl.getExtension('WEBGL_debug_renderer_info'); log(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); window.results = results;
+</script>

@@ -1,0 +1,91 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7'
+}
+
+version = '0.1.0'
+group = 'dev.catarmor'
+base.archivesName = 'CatArmor-Fabric-1.21.11'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+}
+
+// Starts a real client that wears the armor and takes screenshots:
+//   gradle runClientGameTest -Ppack=<pack.zip of the plugin> [-Pmods=<iris.jar>,<sodium.jar> -Plibs=<jars inside iris.jar>] [-Pshaderpack=<file.zip>]
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'catarmor-test'
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+
+dependencies {
+    modGametestImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
+    if (project.hasProperty('mods')) modLocalRuntime files(project.property('mods').split(','))
+    if (project.hasProperty('libs')) localRuntime files(project.property('libs').split(',')) // jars nested in those mods
+}
+
+loom.runs.named('clientGameTest') {
+    if (project.hasProperty('pack')) vmArg "-Dcatarmor.pack=${project.property('pack')}"
+    vmArg '-Xmx2G'
+}
+
+if (project.hasProperty('shaderpack')) tasks.matching { it.name in ['runClientGameTest', 'runFinishedMod'] }.configureEach {
+    def zip = file(project.property('shaderpack')), run = file('build/run/clientGameTest')
+    doFirst {
+        ant.copy(file: zip, todir: new File(run, 'shaderpacks'))
+        new File(run, 'config').mkdirs()
+        new File(run, 'config/iris.properties').text = "enableShaders=true\nshaderPack=${zip.name}\n"
+    }
+}
+
+// The same test with the finished jar, the way players run it: gradle runFinishedMod -Ppack=... [-PmodsFolder=<folder>] [-Pshaderpack=...]
+configurations {
+    finishedRunMods
+}
+
+dependencies {
+    finishedRunMods('net.fabricmc.fabric-api:fabric-client-gametest-api-v1:4.3.5+bfe9fcf43e') { transitive = false }
+    if (!project.hasProperty('modsFolder')) finishedRunMods 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
+}
+
+def testJar = tasks.register('testJar', Jar) {
+    archiveClassifier = 'test-dev'
+    destinationDirectory = layout.buildDirectory.dir('test-jars')
+    from sourceSets.gametest.output
+}
+def remapTestJar = tasks.register('remapTestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = testJar.flatMap { it.archiveFile }
+    archiveClassifier = 'test'
+    destinationDirectory = layout.buildDirectory.dir('test-jars')
+    addNestedDependencies = false
+}
+tasks.register('runFinishedMod', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    runDir = file('build/run/clientGameTest')
+    mods.from(remapTestJar, configurations.finishedRunMods)
+    if (project.hasProperty('modsFolder')) mods.from(fileTree(project.property('modsFolder')) { include '*.jar' })
+    jvmArgs.addAll('-Dfabric.client.gametest', '-Xmx2G')
+    if (project.hasProperty('pack')) jvmArgs.add("-Dcatarmor.pack=${project.property('pack')}")
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/catarmor.accesswidener')
+}
+
+// The plugin writes the texture and the mod reads it: both use the same reader.
+sourceSets.main.java {
+    srcDir '../src/main/java'
+    include 'dev/catarmor/ArmorData.java', 'dev/catarmor/mod/**'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+jar {
+    from('../LICENSE')
+}

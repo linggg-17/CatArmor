@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "dev.catarmor.mod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["EquipmentAssetManagerMixin", "EquipmentLayerRendererMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

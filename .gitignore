@@ -1,0 +1,7 @@
+target/
+tools/shader-test/vanilla/
+tools/shader-test/model.bbmodel
+run/
+mod/build/
+mod/.gradle/
+dist/

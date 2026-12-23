@@ -1,0 +1,101 @@
+# CatArmor
+
+3D armor for Paper servers, made straight from Blockbench. Players without mods see it, and clients that cannot show 3D get flat armor instead of nothing.
+
+**Status: early.** 3D works on Minecraft 1.21.11 clients. Clients from 1.21.4 on, other than 1.21.11, get the flat armor.
+
+## Use
+
+1. Put `CatArmor.jar` into `plugins` and start the server.
+2. Put your `.bbmodel` files into `plugins/CatArmor/models`. The file name becomes the set id: `a-z 0-9 _ -`.
+3. Run `/catarmor reload`.
+4. Run `/catarmor give <player> <set>`.
+
+The pack goes into Nexo, ItemsAdder and CraftEngine by itself. If you host your pack some other way, take `plugins/CatArmor/pack.zip`.
+
+| Command | |
+|---|---|
+| `/catarmor give <player> <set> [piece]` | Gives the armor |
+| `/catarmor check <player>` | Says why this player may not see 3D armor, and whether the finished pack is fine |
+| `/catarmor reload` | Reads the models again and lets the pack plugins rebuild |
+
+All of them need `catarmor.admin`.
+
+### Use the armor in other plugins
+
+Any plugin that can set item components works:
+
+- `item_model`: `catarmor:<set>_<piece>`
+- `equippable`: slot, and for chestplate, leggings and boots `asset_id: catarmor:<set>_<piece>`. Leave `asset_id` out for the helmet.
+
+## Model rules
+
+- Top level groups: `head body waist left_arm right_arm left_leg right_leg left_boot right_boot`. Leave out what you do not need.
+- Only cubes. The helmet becomes an item model, so its cubes may turn around one axis by at most 45 degrees.
+- A texture with the same name plus `_e` glows.
+- Animated textures are strips with the frames below each other. Set the frame time in Blockbench.
+- Textures ending in `_layer_1` and `_layer_2` (64x32) are used as the flat armor. Without them CatArmor draws the flat armor from the model.
+- Textures ending in `_chestplate`, `_leggings`, `_boots` are used as item icons. Without them CatArmor draws the icons.
+
+## One pack plugin per server
+
+Let only one of Nexo, ItemsAdder and CraftEngine send the pack. In our test all three ran on one server and only the pack of CraftEngine reached the client: ItemsAdder answered 404 as long as CraftEngine was installed. `/catarmor check` warns about this, because the server only remembers the answer to the last pack.
+
+Nexo 1.19.1 cannot deliver any pack with `Pack.server.type: SELFHOST`, with or without CatArmor. Use another type there.
+
+## ItemsAdder
+
+ItemsAdder ships its own armor shader, which replaces the one of CatArmor. Set this in `plugins/ItemsAdder/config.yml` and run `/iazip`:
+
+```yaml
+resource-pack:
+  zip:
+    custom_armors_shaders_legacy:
+      vanilla:
+        generate_shader:
+          1_21_5_plus: false
+```
+
+ItemsAdder armor made the old way, with colored leather, needs that shader and will look like plain leather.
+
+## Client mod (optional)
+
+Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small Fabric mod, `CatArmor-Fabric`. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
+
+It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API.
+
+## Who sees what
+
+| Player | Sees |
+|---|---|
+| Java 1.21.11 | 3D armor |
+| Java 1.21.11 with the client mod, shader pack or not | 3D armor |
+| Java 1.21.4 to 1.21.10, and newer than 1.21.11 | flat armor, 3D helmet |
+| Java 1.21.11 with a shader pack (Iris), without the mod | flat armor, 3D helmet |
+| Refused the pack, or it failed to load | no body armor |
+| Bedrock | not supported yet |
+
+**Weak devices:** Options > Accessibility > Glint Strength at 0% switches a player to flat armor, which costs nothing.
+
+## Limits
+
+- Without the client mod, the enchantment glint does not show on 3D armor, and armor on entities scaled above normal size may be cut off at the edges.
+- Armor trims do not show on 3D armor when the client mod draws it.
+- With the client mod and a shader pack, glowing parts are drawn at full brightness; they do not give off light.
+- Another resource pack that changes `assets/minecraft/shaders/core/entity` turns 3D off. `/catarmor check` finds this when that pack is merged into yours.
+
+## How it works
+
+The model is stored inside the armor texture. The shader turns two faces of each vanilla limb into a cover on the screen and traces the cubes for every pixel. It needs only GLSL 330 and no GPU extension. See [docs/FORMAT.md](docs/FORMAT.md).
+
+## Build
+
+`mvn package`, with Java 21. `tools/shader-test` compares the shader with the original model in a browser; it needs the files of `assets/minecraft/shaders/include` from your own client in `tools/shader-test/vanilla`.
+
+The client mod is in `mod` and builds with Gradle 9.8 and Java 25: `gradle build`. `gradle runClientGameTest -Ppack=<pack.zip>` starts a real client, dresses it and takes every picture twice, by the shader and by the mod; `mod/compare.py` compares them.
+
+## License
+
+MIT
+
+The two files in `src/main/resources/shaders` replace `core/entity` of Minecraft 1.21.11. The parts of them that draw everything other than CatArmor armor come from the game and belong to Mojang.
