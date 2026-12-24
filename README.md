@@ -11,6 +11,8 @@
 3. Run `/catarmor reload`.
 4. Run `/catarmor give <player> <set>`.
 
+If a model breaks later, `/catarmor reload` says why and players keep the last version that worked, also after a restart. CatArmor saves that version in `plugins/CatArmor/last-working`. To remove a set, delete its file from `models` and reload.
+
 The pack goes into Nexo, ItemsAdder and CraftEngine by itself. If you host your pack some other way, take `plugins/CatArmor/pack.zip`.
 
 | Command | |

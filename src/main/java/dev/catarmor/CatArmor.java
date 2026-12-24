@@ -10,6 +10,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -18,26 +19,22 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.components.EquippableComponent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public final class CatArmor extends JavaPlugin implements Listener {
     /** Set id -> pieces it has. Replaced as a whole after a build, never changed in place. */
     private volatile Map<String, List<String>> sets = Map.of();
     // On Folia every region has its own thread, so commands and events may come from several at once
     private final AtomicBoolean building = new AtomicBoolean();
+    /** Player -> pack id -> last answer, the newest one last. The inner maps are replaced, never changed in place. */
     private final Map<UUID, Map<UUID, PlayerResourcePackStatusEvent.Status>> packs = new ConcurrentHashMap<>();
 
     @Override
@@ -46,44 +43,21 @@ public final class CatArmor extends JavaPlugin implements Listener {
         build(); // on the main thread on purpose: the pack plugins must not start before the files are there
     }
 
-    private Path models() {
-        return getDataPath().resolve("models");
-    }
-
     private boolean installed(String plugin) {
         return getServer().getPluginManager().getPlugin(plugin) != null;
     }
 
-    /** Reads every model and writes the pack. One broken model never stops the others. */
-    private boolean build() {
+    /** Reads every model and writes the pack. Null if that failed, then the server goes on with the pack it has. */
+    private ArmorSets build() {
         try {
-            Files.createDirectories(models());
-            PackBuilder pack = new PackBuilder();
-            Map<String, List<String>> built = new TreeMap<>();
-            List<Path> files;
-            try (Stream<Path> list = Files.list(models())) {
-                files = list.filter(f -> f.toString().endsWith(".bbmodel")).sorted().toList();
-            }
-            for (Path file : files) {
-                String set = file.getFileName().toString().replace(".bbmodel", "");
-                try {
-                    if (!set.matches("[a-z0-9_-]+")) throw new IOException("the file name may only use a-z, 0-9, _ and -");
-                    ArmorModel model = ArmorModel.read(Files.readString(file));
-                    model.warnings().forEach(w -> getLogger().warning(set + ": " + w));
-                    List<String> pieces = pack.add(set, model);
-                    if (pieces.isEmpty()) throw new IOException("no cubes in the groups head, body, waist, left_arm, right_arm, left_leg, right_leg, left_boot, right_boot");
-                    built.put(set, pieces);
-                } catch (IOException | RuntimeException e) {
-                    getLogger().log(Level.SEVERE, "Skipped " + file.getFileName() + ": " + e.getMessage(), e instanceof IOException ? null : e);
-                }
-            }
-            PackFiles.write(getDataPath().getParent(), pack.files(), this::installed);
-            sets = built;
-            getLogger().info("Built " + built.size() + " of " + files.size() + " armor sets from " + models());
-            return true;
-        } catch (IOException e) {
+            ArmorSets read = ArmorSets.read(getDataPath(), getLogger());
+            PackFiles.write(getDataPath().getParent(), read.pack().files(), this::installed);
+            sets = read.pieces();
+            getLogger().info("Armor sets in the pack: " + sets.size() + ", model files that do not work: " + read.failed().size());
+            return read;
+        } catch (Throwable e) { // whatever it is, it must neither disable the plugin nor go unreported
             getLogger().log(Level.SEVERE, "Could not write the resource pack", e);
-            return false;
+            return null;
         }
     }
 
@@ -93,14 +67,20 @@ public final class CatArmor extends JavaPlugin implements Listener {
             return;
         }
         getServer().getAsyncScheduler().runNow(this, async -> {
-            boolean ok = build();
-            getServer().getGlobalRegionScheduler().run(this, task -> { // where Folia wants console commands to run
+            ArmorSets built;
+            try {
+                built = build();
+            } finally {
                 building.set(false);
-                if (!ok) {
+            }
+            getServer().getGlobalRegionScheduler().run(this, task -> { // where Folia wants console commands to run
+                if (built == null) {
                     sender.sendMessage(Component.text("Failed, see the console.", NamedTextColor.RED));
                     return;
                 }
-                sender.sendMessage(Component.text("Armor sets: " + String.join(", ", sets.keySet()), NamedTextColor.GREEN));
+                sender.sendMessage(Component.text("Armor sets: " + String.join(", ", built.pieces().keySet()), NamedTextColor.GREEN));
+                built.failed().forEach(f -> sender.sendMessage(Component.text(f, NamedTextColor.RED)));
+                if (!built.warnings().isEmpty()) sender.sendMessage(Component.text("Model warnings: " + built.warnings().size() + ", see the console.", NamedTextColor.YELLOW));
                 PackFiles.PLUGINS.forEach((plugin, p) -> {
                     if (installed(plugin)) Bukkit.dispatchCommand(getServer().getConsoleSender(), p.reload());
                 });
@@ -171,7 +151,14 @@ public final class CatArmor extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onPackStatus(PlayerResourcePackStatusEvent event) {
-        packs.computeIfAbsent(event.getPlayer().getUniqueId(), k -> new ConcurrentHashMap<>()).put(event.getID(), event.getStatus());
+        packs.compute(event.getPlayer().getUniqueId(), (k, old) -> PlayerCheck.answered(old, event.getID(), event.getStatus()));
+    }
+
+    /** Answers given while joining come without an event, and the server forgets them with the next one. */
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        PlayerResourcePackStatusEvent.Status status = event.getPlayer().getResourcePackStatus();
+        if (status != null) packs.putIfAbsent(event.getPlayer().getUniqueId(), Map.of(new UUID(0, 0), status)); // the id is not known
     }
 
     @EventHandler
