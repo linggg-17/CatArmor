@@ -61,6 +61,18 @@ resource-pack:
 
 ItemsAdder armor made the old way, with colored leather, needs that shader and will look like plain leather.
 
+## CraftEngine
+
+CraftEngine 26.10 builds its pack on a reload, not when the server starts. After you update CatArmor or change models while the server is off, run `/catarmor reload`. Until then players get the old pack.
+
+Its pack is made for the version of the server and newer. If older clients join your server through ViaVersion, set the oldest one in `plugins/CraftEngine/config.yml` and run `/catarmor reload`. Otherwise clients from 1.21.6 to 1.21.8 refuse the whole pack of a 1.21.11 server and see no body armor:
+
+```yaml
+resource-pack:
+  supported-version:
+    min: "1.21.6"
+```
+
 ## Client mod (optional)
 
 Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small mod for Fabric and NeoForge. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
