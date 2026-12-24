@@ -98,7 +98,8 @@ function scene(view) {
 const bind = (i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); };
 const grab = () => { const p = new Uint8Array(N * N * 4); gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, p); return p; };
 
-let [vsh, fsh, ...inc] = await Promise.all(['entity.vsh', 'entity.fsh'].map(f => text('../../src/main/resources/shaders/1_21_11/' + f)).concat(['light', 'fog', 'dynamictransforms', 'projection', 'globals'].map(f => text('vanilla/' + f + '.glsl'))));
+const shader = async f => (await text('../../src/main/resources/shaders/1_21_9/' + f)).replace('//#armor', await text('../../src/main/resources/shaders/armor.' + f.slice(-3))); // like PackBuilder
+let [vsh, fsh, ...inc] = await Promise.all(['entity.vsh', 'entity.fsh'].map(f => shader(f)).concat(['light', 'fog', 'dynamictransforms', 'projection', 'globals'].map(f => text('vanilla/' + f + '.glsl'))));
 const includes = {light: inc[0], fog: inc[1], dynamictransforms: inc[2], projection: inc[3], globals: inc[4]};
 const CD = !new URLSearchParams(location.search).get('nocd') && gl.getExtension('EXT_conservative_depth');
 const es = (s, defs) => `#version 300 es\n${CD ? '#extension GL_EXT_conservative_depth : enable\n' : ''}precision highp float;precision highp int;precision highp sampler2D;\n${defs}` + s.replace(/#version \d+/g, '').replace(/#extension GL_ARB.*/g, '').replace(/defined\(GL_ARB_conservative_depth\)/g, CD ? '1' : '0').replace(/#moj_import <minecraft:(\w+)\.glsl>/g, (_, n) => includes[n].replace(/#version \d+/g, ''));

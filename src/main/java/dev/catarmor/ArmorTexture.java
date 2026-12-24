@@ -19,7 +19,7 @@ import static dev.catarmor.ArmorData.*;
 /**
  * Packs one armor piece into one equipment texture. The bottom half is a normal flat armor texture, so any client that does not
  * run the shader still shows armor. The top half (head UVs, never drawn by body armor) holds the boxes and their texels.
- * The layout is documented in docs/FORMAT.md; the reader in GLSL is shaders/1_21_11/entity.fsh.
+ * The layout is documented in docs/FORMAT.md; the reader in GLSL is shaders/armor.fsh.
  */
 public final class ArmorTexture {
     private static final int MAX_SIZE = 4096;

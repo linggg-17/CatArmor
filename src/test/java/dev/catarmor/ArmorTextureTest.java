@@ -146,7 +146,11 @@ class ArmorTextureTest {
         for (var t : helmet.getAsJsonObject("textures").entrySet()) assertTrue(files.containsKey("assets/catarmor/textures/" + t.getValue().getAsString().split(":")[1] + ".png"));
         assertTrue(files.containsKey("assets/catarmor/textures/item/test/strip.png.mcmeta"));
         assertNotNull(json(files, "pack.mcmeta").getAsJsonObject("overlays"));
-        assertTrue(files.containsKey("catarmor_1_21_11/assets/minecraft/shaders/core/entity.vsh"));
+        for (PackBuilder.Shader s : PackBuilder.SHADERS) for (String f : List.of("vsh", "fsh")) {
+            String shader = new String(files.get(s.overlay() + "/assets/minecraft/shaders/core/entity." + f), StandardCharsets.UTF_8);
+            assertTrue(shader.startsWith("#version") && shader.contains("caLimb") && !shader.contains("//#armor"), s.versions());
+            assertEquals(s.reversed(), shader.contains("#define CA_REVERSED"), s.versions());
+        }
     }
 
     @Test
@@ -192,9 +196,9 @@ class ArmorTextureTest {
                     String texture = "assets/" + id[0] + "/textures/entity/equipment/" + piece.layer + "/" + id[1] + ".png";
                     assertMatches(model, piece, javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(repair(zip.getInputStream(zip.getEntry(texture)).readAllBytes()))));
                 }
-                for (String shader : new String[]{"entity.vsh", "entity.fsh"}) {
-                    byte[] got = zip.getInputStream(zip.getEntry(PackBuilder.OVERLAY + "/assets/minecraft/shaders/core/" + shader)).readAllBytes();
-                    assertArrayEquals(new PackBuilder().files().get(PackBuilder.OVERLAY + "/assets/minecraft/shaders/core/" + shader), got, file + " " + shader);
+                for (PackBuilder.Shader s : PackBuilder.SHADERS) for (String f : new String[]{"entity.vsh", "entity.fsh"}) {
+                    String shader = s.overlay() + "/assets/minecraft/shaders/core/" + f;
+                    assertArrayEquals(new PackBuilder().files().get(shader), zip.getInputStream(zip.getEntry(shader)).readAllBytes(), file + " " + shader);
                 }
             }
             System.out.println(file + ": armor intact, shader " + PackFiles.problem(Path.of(file)));

@@ -16,21 +16,48 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /** Collects the resource pack as path -> bytes. */
 public final class PackBuilder {
     public static final String NAMESPACE = "catarmor";
-    /** Overlay with the shader for 1.21.11 only. Clients on any other version do not load it and show the flat texture. */
-    static final String OVERLAY = "catarmor_1_21_11";
-    static final int OVERLAY_FORMAT = 75;
+
+    /**
+     * One overlay with the shader for each group of game versions. Clients on any other version load none and show the flat texture.
+     *
+     * @param folder   where the vanilla part of the shader lies in shaders/
+     * @param min      first resource pack format of these versions, max the last
+     * @param reversed depth is 1 at the camera and falls with the distance, as the game does since 26.2
+     */
+    record Shader(String versions, String folder, int min, int max, boolean reversed) {
+        String overlay() {
+            return NAMESPACE + "_" + versions.split("-")[0].replace('.', '_');
+        }
+
+        private String read(String file) throws IOException {
+            String armor = resource("armor." + file.substring(file.length() - 3));
+            return resource(folder + "/" + file).replace("//#armor", (reversed ? "#define CA_REVERSED\n" : "") + armor);
+        }
+
+        private static String resource(String path) throws IOException {
+            try (InputStream in = PackBuilder.class.getResourceAsStream("/shaders/" + path)) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    static final List<Shader> SHADERS = List.of(
+            new Shader("1.21.6-1.21.8", "1_21_6", 63, 64, false),
+            new Shader("1.21.9-1.21.11", "1_21_9", 69, 75, false),
+            new Shader("26.1", "26_1", 84, 84, false),
+            new Shader("26.2", "26_1", 88, 88, true),
+            new Shader("26.3", "26_3", 97, 97, true));
 
     private final Map<String, byte[]> files = new TreeMap<>();
 
     public PackBuilder() throws IOException {
-        for (String f : new String[]{"entity.vsh", "entity.fsh"}) {
-            try (InputStream in = PackBuilder.class.getResourceAsStream("/shaders/1_21_11/" + f)) {
-                files.put(OVERLAY + "/assets/minecraft/shaders/core/" + f, in.readAllBytes());
-            }
+        for (Shader s : SHADERS) for (String f : new String[]{"entity.vsh", "entity.fsh"}) {
+            files.put(s.overlay() + "/assets/minecraft/shaders/core/" + f, s.read(f).getBytes(StandardCharsets.UTF_8));
         }
         files.put("pack.mcmeta", mcmeta().getBytes(StandardCharsets.UTF_8));
     }
@@ -115,8 +142,7 @@ public final class PackBuilder {
 
     /**
      * Old and new spelling of the version range side by side: clients before and after format 65 read different fields. New clients
-     * only accept the old spelling, which old clients and pack plugins need, when some overlay is for an old client. The first one is
-     * there for that alone and has no files.
+     * only accept the old spelling, which old clients and pack plugins need, when some overlay is for an old client, like the first one.
      */
     static String mcmeta() {
         return """
@@ -130,21 +156,11 @@ public final class PackBuilder {
                   },
                   "overlays": {
                     "entries": [
-                      {
-                        "directory": "catarmor_none",
-                        "formats": [46, 64],
-                        "min_format": 46,
-                        "max_format": 64
-                      },
-                      {
-                        "directory": "%s",
-                        "formats": [%d, %d],
-                        "min_format": %d,
-                        "max_format": %d
-                      }
+                      %s
                     ]
                   }
                 }
-                """.formatted(OVERLAY, OVERLAY_FORMAT, OVERLAY_FORMAT, OVERLAY_FORMAT, OVERLAY_FORMAT);
+                """.formatted(SHADERS.stream().map(s -> "{\"directory\": \"%s\", \"formats\": [%d, %d], \"min_format\": %d, \"max_format\": %d}"
+                .formatted(s.overlay(), s.min, s.max, s.min, s.max)).collect(Collectors.joining(",\n      ")));
     }
 }

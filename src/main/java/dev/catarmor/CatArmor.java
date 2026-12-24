@@ -22,12 +22,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -35,8 +36,9 @@ import java.util.stream.Stream;
 public final class CatArmor extends JavaPlugin implements Listener {
     /** Set id -> pieces it has. Replaced as a whole after a build, never changed in place. */
     private volatile Map<String, List<String>> sets = Map.of();
-    private boolean building;
-    private final Map<UUID, Map<UUID, PlayerResourcePackStatusEvent.Status>> packs = new HashMap<>();
+    // On Folia every region has its own thread, so commands and events may come from several at once
+    private final AtomicBoolean building = new AtomicBoolean();
+    private final Map<UUID, Map<UUID, PlayerResourcePackStatusEvent.Status>> packs = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
@@ -86,15 +88,14 @@ public final class CatArmor extends JavaPlugin implements Listener {
     }
 
     private void reload(CommandSender sender) {
-        if (building) {
+        if (!building.compareAndSet(false, true)) {
             sender.sendMessage(Component.text("Already rebuilding.", NamedTextColor.RED));
             return;
         }
-        building = true;
-        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+        getServer().getAsyncScheduler().runNow(this, async -> {
             boolean ok = build();
-            getServer().getScheduler().runTask(this, () -> {
-                building = false;
+            getServer().getGlobalRegionScheduler().run(this, task -> { // where Folia wants console commands to run
+                building.set(false);
                 if (!ok) {
                     sender.sendMessage(Component.text("Failed, see the console.", NamedTextColor.RED));
                     return;
@@ -130,9 +131,12 @@ public final class CatArmor extends JavaPlugin implements Listener {
             sender.sendMessage(Component.text(pieces == null ? "Armor sets: " + String.join(", ", sets.keySet()) : "Pieces: " + String.join(", ", pieces), NamedTextColor.RED));
             return true;
         }
-        for (String piece : args.length > 3 ? List.of(args[3]) : pieces) {
-            player.getInventory().addItem(item(args[2], piece)).values().forEach(rest -> player.getWorld().dropItem(player.getLocation(), rest));
-        }
+        List<String> wanted = args.length > 3 ? List.of(args[3]) : pieces;
+        player.getScheduler().run(this, task -> { // on Folia only the thread of the player's region may touch the inventory
+            for (String piece : wanted) {
+                player.getInventory().addItem(item(args[2], piece)).values().forEach(rest -> player.getWorld().dropItem(player.getLocation(), rest));
+            }
+        }, null);
         return true;
     }
 
@@ -167,7 +171,7 @@ public final class CatArmor extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onPackStatus(PlayerResourcePackStatusEvent event) {
-        packs.computeIfAbsent(event.getPlayer().getUniqueId(), k -> new HashMap<>()).put(event.getID(), event.getStatus());
+        packs.computeIfAbsent(event.getPlayer().getUniqueId(), k -> new ConcurrentHashMap<>()).put(event.getID(), event.getStatus());
     }
 
     @EventHandler

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.catarmor.PackBuilder.Shader;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -12,10 +13,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -103,24 +106,34 @@ final class PackFiles {
     /** What keeps 3D armor from working in a finished pack, or null. */
     static String problem(Path zip) throws IOException {
         try (ZipFile pack = new ZipFile(zip.toFile())) {
-            // A 1.21.11 client stacks all overlays that match its format, the last one on top. Each file comes from the topmost overlay that has it.
-            String vertex = null, fragment = null;
             JsonArray overlays = overlays(pack);
-            if (!accepted(overlays)) return "clients from 1.21.9 on ignore all overlays of the finished pack, so everybody sees flat armor. In its pack.mcmeta, "
+            if (!accepted(overlays)) return "clients from 1.21.9 on ignore all overlays of the finished pack, so they see flat armor. In its pack.mcmeta, "
                     + "either every overlay needs \"formats\" (when one of them starts at 64 or lower) or none may have it.";
-            for (JsonElement e : overlays) {
-                JsonObject overlay = e.getAsJsonObject();
-                if (!covers(overlay, PackBuilder.OVERLAY_FORMAT)) continue;
-                String folder = overlay.get("directory").getAsString();
-                if (pack.getEntry(folder + "/" + SHADER + "vsh") != null) vertex = folder;
-                if (pack.getEntry(folder + "/" + SHADER + "fsh") != null) fragment = folder;
+            Map<String, List<String>> problems = new LinkedHashMap<>(); // problem -> game versions that have it
+            for (Shader shader : PackBuilder.SHADERS) {
+                String problem = problem(pack, overlays, shader, shader.min());
+                if (problem == null) problem = problem(pack, overlays, shader, shader.max());
+                if (problem != null) problems.computeIfAbsent(problem, p -> new ArrayList<>()).add(shader.versions());
             }
-            if (PackBuilder.OVERLAY.equals(vertex) && PackBuilder.OVERLAY.equals(fragment)) return null;
-            if (pack.getEntry(PackBuilder.OVERLAY + "/" + SHADER + "vsh") == null) return "the finished pack lacks the CatArmor shader, so everybody sees flat armor. Run /catarmor reload.";
-            String other = PackBuilder.OVERLAY.equals(vertex) ? fragment : vertex;
-            return "the armor shader of " + (other == null ? "another pack" : other) + " replaces the one of CatArmor, so everybody sees flat armor. "
-                    + (other != null && other.startsWith("ia_overlay") ? ITEMSADDER_FIX : "Remove " + SHADER + "vsh and .fsh from that pack.");
+            return problems.isEmpty() ? null : problems.entrySet().stream().map(p -> "players on " + String.join(", ", p.getValue()) + " see flat armor: " + p.getKey()).collect(Collectors.joining(" "));
         }
+    }
+
+    /** A client stacks all overlays that match its format, the last one on top. Each file comes from the topmost overlay that has it. */
+    private static String problem(ZipFile pack, JsonArray overlays, Shader shader, int format) {
+        String vertex = null, fragment = null, own = shader.overlay();
+        for (JsonElement e : overlays) {
+            JsonObject overlay = e.getAsJsonObject();
+            if (!covers(overlay, format)) continue;
+            String folder = overlay.get("directory").getAsString();
+            if (pack.getEntry(folder + "/" + SHADER + "vsh") != null) vertex = folder;
+            if (pack.getEntry(folder + "/" + SHADER + "fsh") != null) fragment = folder;
+        }
+        if (own.equals(vertex) && own.equals(fragment)) return null;
+        if (pack.getEntry(own + "/" + SHADER + "vsh") == null) return "the finished pack lacks the CatArmor shader. Run /catarmor reload.";
+        String other = own.equals(vertex) ? fragment : vertex;
+        return "the armor shader of " + (other == null ? "another pack" : other) + " replaces the one of CatArmor. "
+                + (other != null && other.startsWith("ia_overlay") ? ITEMSADDER_FIX : "Remove " + SHADER + "vsh and .fsh from that pack.");
     }
 
     private static final String SHADER = "assets/minecraft/shaders/core/entity.";
@@ -144,10 +157,10 @@ final class PackFiles {
         return old ? all : !any;
     }
 
-    /** Clients from format 65 on read min_format and max_format; "formats" is the older spelling. */
+    /** Clients from format 65 on read min_format and max_format, older ones only know "formats". */
     private static boolean covers(JsonObject overlay, int format) {
         JsonElement old = overlay.get("formats");
-        if (overlay.has("min_format")) return major(overlay.get("min_format")) <= format && format <= major(overlay.get("max_format"));
+        if (format >= 65 && overlay.has("min_format")) return major(overlay.get("min_format")) <= format && format <= major(overlay.get("max_format"));
         if (old == null) return false;
         if (old.isJsonObject()) return old.getAsJsonObject().get("min_inclusive").getAsInt() <= format && format <= old.getAsJsonObject().get("max_inclusive").getAsInt();
         return old.isJsonArray() ? old.getAsJsonArray().get(0).getAsInt() <= format && format <= old.getAsJsonArray().get(1).getAsInt() : old.getAsInt() == format;

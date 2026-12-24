@@ -1,39 +1,33 @@
-#version 330
-// Phone launchers translate shaders through SPIR-V, always claim this extension, then fail on phones that lack it
-#if defined(GL_ARB_conservative_depth) && !defined(GL_SPIRV) && !defined(VULKAN)
-#extension GL_ARB_conservative_depth : enable
-#define CA_DEPTH
+// CatArmor (MIT). PackBuilder puts this into the entity.fsh of every supported game version, see armor.vsh.
+#ifdef CA_REVERSED
+#define CA_NEAR 1.0
+#define CA_BEHIND min
+#define CA_DEPTH_LAYOUT depth_less
+#else
+#define CA_NEAR (-1.0)
+#define CA_BEHIND max
+#define CA_DEPTH_LAYOUT depth_greater
 #endif
 
-#moj_import <minecraft:fog.glsl>
-#moj_import <minecraft:dynamictransforms.glsl>
-
-// CatArmor (MIT): see entity.vsh
-#if defined(ALPHA_CUTOUT) && defined(NO_OVERLAY) && defined(PER_FACE_LIGHTING)
-#define CATARMOR
-#moj_import <minecraft:light.glsl>
-#moj_import <minecraft:projection.glsl>
-#moj_import <minecraft:globals.glsl>
+CA_LINK(0) out vec4 fragColor;
+#ifdef CA_DEPTH
+layout(CA_DEPTH_LAYOUT) out float gl_FragDepth; // lets the GPU skip armor behind walls and bodies before running this shader
 #endif
 
-uniform sampler2D Sampler0;
-
-out vec4 fragColor;
-#if defined(CATARMOR) && defined(CA_DEPTH)
-layout(depth_greater) out float gl_FragDepth; // lets the GPU skip armor behind walls and bodies before running this shader
+CA_LINK(0) in vec4 caA;
+CA_LINK(1) in vec4 caB;
+CA_LINK(2) in vec4 caC;
+CA_LINK(3) in vec3 caRay;
+CA_LINK(4) flat in ivec4 caLimb;
+CA_LINK(5) flat in ivec3 caBox;
+CA_LINK(6) flat in vec3 caNormal;
+CA_LINK(7) flat in vec4 caColor;
+CA_LINK(8) flat in vec4 caLight;
+CA_LINK(9) flat in vec3 caEye;
+#ifdef GLINT
+CA_LINK(10) in vec2 caGlint;
+uniform sampler2D GlintSampler;
 #endif
-
-#ifdef CATARMOR
-in vec4 caA;
-in vec4 caB;
-in vec4 caC;
-in vec3 caRay;
-flat in ivec4 caLimb;
-flat in ivec3 caBox;
-flat in vec3 caNormal;
-flat in vec4 caColor;
-flat in vec4 caLight;
-flat in vec3 caEye;
 
 int caMask, caShift; // the width of a CatArmor texture is a power of two
 
@@ -108,7 +102,7 @@ vec4 caFragment() {
     if (max(enter.x, max(enter.y, enter.z)) > min(leave.x, min(leave.y, leave.z))) discard;
     mat4 toClip = ProjMat * ModelViewMat;
     vec4 eyeClip = toClip * vec4(eye, 1.0), rayClip = toClip * vec4(ray, 0.0);
-    float start = -(eyeClip.z + eyeClip.w) / (rayClip.z + rayClip.w); // near plane
+    float start = -(eyeClip.z - CA_NEAR * eyeClip.w) / (rayClip.z - CA_NEAR * rayClip.w); // near plane
 
     caMask = textureSize(Sampler0, 0).x - 1;
     caShift = int(log2(float(caMask + 1)) + 0.5);
@@ -163,7 +157,12 @@ vec4 caFragment() {
 
     vec3 hit = eye + ray * best;
     vec4 clip = eyeClip + rayClip * best;
-    gl_FragDepth = max(clip.z / clip.w * 0.5 + 0.5, gl_FragCoord.z);
+    float depth = clip.z / clip.w;
+#ifdef CA_REVERSED // Vulkan and most of OpenGL end at 0. Without glClipControl it is -1, which only shows in the matrix; flat views reach from -1000 to 1000.
+    if (flatView ? ProjMat[3][2] < 0.25 : ProjMat[2][2] > 0.5)
+#endif
+        depth = depth * 0.5 + 0.5;
+    gl_FragDepth = CA_BEHIND(depth, gl_FragCoord.z);
 
     bool glows = color.a < 0.998; // 254 marks a glowing texel
     color.a = 1.0;
@@ -183,42 +182,14 @@ void main() {
     if (color.a < ALPHA_CUTOUT) {
         discard;
     }
-    color *= (gl_FrontFacing ? caA : caB) * ColorModulator * caLight;
+    color *= (gl_FrontFacing ? caA : caB) * ColorModulator;
+#ifdef GLINT
+    color.a = max(color.a, GlintAlpha);
+    color *= caLight;
+    vec4 glint = GlintAlpha * texture(GlintSampler, caGlint);
+    color.rgb += glint.rgb * glint.rgb;
+#else
+    color *= caLight;
+#endif
     fragColor = apply_fog(color, caC.z, caC.w, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
 }
-
-#else
-
-in float sphericalVertexDistance;
-in float cylindricalVertexDistance;
-#ifdef PER_FACE_LIGHTING
-in vec4 vertexPerFaceColorBack;
-in vec4 vertexPerFaceColorFront;
-#else
-in vec4 vertexColor;
-#endif
-in vec4 lightMapColor;
-in vec4 overlayColor;
-in vec2 texCoord0;
-
-void main() {
-    vec4 color = texture(Sampler0, texCoord0);
-#ifdef ALPHA_CUTOUT
-    if (color.a < ALPHA_CUTOUT) {
-        discard;
-    }
-#endif
-#ifdef PER_FACE_LIGHTING
-    color *= (gl_FrontFacing ? vertexPerFaceColorFront : vertexPerFaceColorBack) * ColorModulator;
-#else
-    color *= vertexColor * ColorModulator;
-#endif
-#ifndef NO_OVERLAY
-    color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
-#endif
-#ifndef EMISSIVE
-    color *= lightMapColor;
-#endif
-    fragColor = apply_fog(color, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
-}
-#endif

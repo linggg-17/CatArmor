@@ -2,6 +2,7 @@ name: CatArmor
 version: '${project.version}'
 main: dev.catarmor.CatArmor
 api-version: '1.21.4'
+folia-supported: true
 description: 3D armor from Blockbench models, with flat armor for every client that cannot show it
 # Packs have to be in place before these plugins build theirs
 load: STARTUP

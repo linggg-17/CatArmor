@@ -22,9 +22,8 @@ class PluginTest {
         assertTrue(PlayerCheck.verdict(false, 774, List.of(Status.ACCEPTED)).contains("still downloading"));
         assertTrue(PlayerCheck.verdict(false, 774, List.of()).contains("no word"));
         assertTrue(PlayerCheck.verdict(false, 767, loaded).contains("older than 1.21.4"));
-        assertTrue(PlayerCheck.verdict(false, 772, loaded).contains("flat version"));
-        assertTrue(PlayerCheck.verdict(false, 775, loaded).contains("flat version"));
-        assertTrue(PlayerCheck.verdict(false, 774, loaded).contains("should see 3D"));
+        for (int flat : new int[]{770, 778}) assertTrue(PlayerCheck.verdict(false, flat, loaded).contains("flat version"));
+        for (int protocol = 771; protocol <= 777; protocol++) assertTrue(PlayerCheck.verdict(false, protocol, loaded).contains("should see 3D"));
     }
 
     @Test
@@ -36,7 +35,7 @@ class PluginTest {
         files.remove("assets/catarmor/old.json");
         PackFiles.write(plugins, files, p -> true);
         for (String root : List.of("ItemsAdder/contents/catarmor/resourcepack/", "CraftEngine/resources/catarmor/resourcepack/")) {
-            assertTrue(Files.exists(plugins.resolve(root + PackBuilder.OVERLAY + "/assets/minecraft/shaders/core/entity.vsh")));
+            for (PackBuilder.Shader s : PackBuilder.SHADERS) assertTrue(Files.exists(plugins.resolve(root + s.overlay() + "/assets/minecraft/shaders/core/entity.vsh")));
             assertFalse(Files.exists(plugins.resolve(root + "assets/catarmor/old.json")));
         }
         Path zip = plugins.resolve("Nexo/pack/external_packs/CatArmor.zip");
@@ -45,7 +44,7 @@ class PluginTest {
         assertEquals(1, PackFiles.problems(plugins, p -> p.equals("Nexo")).size());
 
         // Overlays only for new clients, but in the old spelling: the game would drop them all
-        files.put("pack.mcmeta", PackBuilder.mcmeta().replaceFirst("(?s)\\{\\s*\"directory\": \"catarmor_none\".*?\\},", "").getBytes());
+        files.put("pack.mcmeta", PackBuilder.mcmeta().replaceFirst("\\{\"directory\": \"catarmor_1_21_6\".*?\\},", "").getBytes());
         PackFiles.write(plugins, files, p -> true);
         assertTrue(PackFiles.problem(zip).contains("ignore all overlays"));
 
@@ -57,8 +56,8 @@ class PluginTest {
         assertNull(PackFiles.problem(zip));
         files.put("pack.mcmeta", mcmeta.replaceFirst("(?s)\\}\\s*\\]\\s*\\}\\s*\\}\\s*$", "}," + entry + "]}}").getBytes());
         PackFiles.write(plugins, files, p -> true);
-        assertTrue(PackFiles.problem(zip).contains("ia_overlay_x"));
-        files.keySet().removeIf(f -> f.startsWith(PackBuilder.OVERLAY));
+        assertTrue(PackFiles.problem(zip).startsWith("players on 1.21.6-1.21.8, 1.21.9-1.21.11, 26.1 see flat armor") && PackFiles.problem(zip).contains("ia_overlay_x"));
+        files.keySet().removeIf(f -> f.startsWith("catarmor_"));
         PackFiles.write(plugins, files, p -> true);
         assertTrue(PackFiles.problem(zip).contains("lacks"));
     }

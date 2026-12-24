@@ -1,8 +1,8 @@
 # CatArmor
 
-3D armor for Paper servers, made straight from Blockbench. Players without mods see it, and clients that cannot show 3D get flat armor instead of nothing.
+3D armor for Paper and Folia servers, made straight from Blockbench. Players without mods see it, and clients that cannot show 3D get flat armor instead of nothing.
 
-**Status: early.** 3D works on Minecraft 1.21.11 clients. Clients from 1.21.4 on, other than 1.21.11, get the flat armor.
+**Status: early.** One jar for Paper and Folia, 1.21.6 to 26.3. Clients from 1.21.6 to 26.3 see 3D. Clients on 1.21.4 and 1.21.5, and newer than 26.3, get the flat armor.
 
 ## Use
 
@@ -62,16 +62,16 @@ ItemsAdder armor made the old way, with colored leather, needs that shader and w
 
 Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small Fabric mod, `CatArmor-Fabric`. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
 
-It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API.
+It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API. There is no mod for other versions yet.
 
 ## Who sees what
 
 | Player | Sees |
 |---|---|
-| Java 1.21.11 | 3D armor |
+| Java 1.21.6 to 26.3 | 3D armor |
 | Java 1.21.11 with the client mod, shader pack or not | 3D armor |
-| Java 1.21.4 to 1.21.10, and newer than 1.21.11 | flat armor, 3D helmet |
-| Java 1.21.11 with a shader pack (Iris), without the mod | flat armor, 3D helmet |
+| Java 1.21.4 and 1.21.5, and newer than 26.3 | flat armor, 3D helmet |
+| Java with a shader pack (Iris), without the mod | flat armor, 3D helmet |
 | Refused the pack, or it failed to load | no body armor |
 | Bedrock | not supported yet |
 
@@ -81,6 +81,7 @@ It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API.
 
 - Without the client mod, the enchantment glint does not show on 3D armor, and armor on entities scaled above normal size may be cut off at the edges.
 - Armor trims do not show on 3D armor when the client mod draws it.
+- From 26.1 on, baby mobs show only the helmet: the game gave them a body of their own shape, with its own armor textures. Players are not affected.
 - With the client mod and a shader pack, glowing parts are drawn at full brightness; they do not give off light.
 - Another resource pack that changes `assets/minecraft/shaders/core/entity` turns 3D off. `/catarmor check` finds this when that pack is merged into yours.
 
@@ -90,7 +91,7 @@ The model is stored inside the armor texture. The shader turns two faces of each
 
 ## Build
 
-`mvn package`, with Java 21. `tools/shader-test` compares the shader with the original model in a browser; it needs the files of `assets/minecraft/shaders/include` from your own client in `tools/shader-test/vanilla`.
+`mvn package`, with Java 21. It compiles against the oldest supported Paper API; `mvn test -Dpaper.version=26.3.build.278-stable -Dmaven.compiler.release=25` (Java 25) checks the newest. `tools/shader-test` compares the shader with the original model in a browser; it needs the files of `assets/minecraft/shaders/include` from your own client in `tools/shader-test/vanilla`.
 
 The client mod is in `mod` and builds with Gradle 9.8 and Java 25: `gradle build`. `gradle runClientGameTest -Ppack=<pack.zip>` starts a real client, dresses it and takes every picture twice, by the shader and by the mod; `mod/compare.py` compares them.
 
@@ -98,4 +99,4 @@ The client mod is in `mod` and builds with Gradle 9.8 and Java 25: `gradle build
 
 MIT
 
-The two files in `src/main/resources/shaders` replace `core/entity` of Minecraft 1.21.11. The parts of them that draw everything other than CatArmor armor come from the game and belong to Mojang.
+The files in the folders of `src/main/resources/shaders` replace `core/entity` of Minecraft, one folder for each group of versions. They come from the game and belong to Mojang, except for the few lines that mention CatArmor. `armor.vsh` and `armor.fsh` next to them are the shader of CatArmor; the plugin puts them into each of those files.

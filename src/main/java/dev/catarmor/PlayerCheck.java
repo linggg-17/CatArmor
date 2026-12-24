@@ -16,8 +16,8 @@ final class PlayerCheck {
     private PlayerCheck() {
     }
 
-    /** First client that reads assets/x/equipment, and the only one the shader is written for so far. */
-    static final int V1_21_4 = 769, V1_21_11 = 774;
+    /** First client that reads assets/x/equipment, and the first and last one with a shader in {@link PackBuilder#SHADERS}. */
+    static final int V1_21_4 = 769, V1_21_6 = 771, V26_3 = 777;
 
     static List<Component> report(Player player, Map<UUID, Status> packs) {
         boolean bedrock = bedrock(player.getUniqueId());
@@ -42,8 +42,8 @@ final class PlayerCheck {
         if (packs.stream().anyMatch(s -> s.name().startsWith("FAILED") || s == Status.INVALID_URL || s == Status.DISCARDED)) return "The resource pack did not load on this client, so it shows no body armor at all. Let them join again. If it keeps failing, check that the download address is reachable from outside, and look at the client log.";
         if (!packs.contains(Status.SUCCESSFULLY_LOADED)) return "The client is still downloading the pack. Check again in a moment.";
         if (protocol < V1_21_4) return "This client is older than 1.21.4 and cannot read the armor in the pack. It shows the plain base item, or nothing.";
-        if (protocol != V1_21_11) return "This player sees the flat version of the armor. 3D needs a 1.21.11 client.";
-        return "This player should see 3D armor. If it looks flat: turn off shader packs (Iris, OptiFine) or install the CatArmor client mod, and set Glint Strength above 0% in Options > Accessibility.";
+        if (protocol < V1_21_6 || protocol > V26_3) return "This player sees the flat version of the armor. 3D needs a client from 1.21.6 to 26.3.";
+        return "This player should see 3D armor. If it looks flat: turn off shader packs (Iris, OptiFine) or, on 1.21.11, install the CatArmor client mod, and set Glint Strength above 0% in Options > Accessibility.";
     }
 
     /** ViaVersion knows the real client version, the server itself only sees its own. */
@@ -69,7 +69,10 @@ final class PlayerCheck {
             case 772 -> "1.21.7/1.21.8";
             case 773 -> "1.21.9/1.21.10";
             case 774 -> "1.21.11";
-            default -> (protocol < 767 ? "older than 1.21" : "newer than 1.21.11") + ", protocol " + protocol;
+            case 775 -> "26.1";
+            case 776 -> "26.2";
+            case 777 -> "26.3";
+            default -> (protocol < 767 ? "older than 1.21" : "newer than 26.3") + ", protocol " + protocol;
         };
     }
 

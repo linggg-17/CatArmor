@@ -6,6 +6,8 @@
   <version>0.1.0</version>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
+    <!-- The oldest supported version, so nothing newer slips in. -->
+    <paper.version>1.21.6-R0.1-SNAPSHOT</paper.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
   <repositories>
@@ -18,7 +20,7 @@
     <dependency>
       <groupId>io.papermc.paper</groupId>
       <artifactId>paper-api</artifactId>
-      <version>1.21.11-R0.1-SNAPSHOT</version>
+      <version>${paper.version}</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
