@@ -32,6 +32,7 @@ Any plugin that can set item components works:
 
 - Top level groups: `head body waist left_arm right_arm left_leg right_leg left_boot right_boot`. Leave out what you do not need.
 - Only cubes. The helmet becomes an item model, so its cubes may turn around one axis by at most 45 degrees.
+- Groups and cubes with Export turned off in Blockbench are left out.
 - A texture with the same name plus `_e` glows.
 - Animated textures are strips with the frames below each other. Set the frame time in Blockbench.
 - Textures ending in `_layer_1` and `_layer_2` (64x32) are used as the flat armor. Without them CatArmor draws the flat armor from the model.

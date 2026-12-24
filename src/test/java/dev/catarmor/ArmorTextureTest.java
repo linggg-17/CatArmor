@@ -163,6 +163,110 @@ class ArmorTextureTest {
         assertEquals(before, pack.files().size());
     }
 
+    /** One 16x16 texture of a single color. */
+    private static String plain(String name, int color) throws IOException {
+        BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < 256; i++) image.setRGB(i % 16, i / 16, color);
+        return "{\"name\":\"%s\",\"source\":\"data:image/png;base64,%s\"}".formatted(name, Base64.getEncoder().encodeToString(PackBuilder.png(image)));
+    }
+
+    /** A head with one cube for each of the first {@code cubes} textures. */
+    private static ArmorModel head(int cubes, String... textures) throws IOException {
+        List<String> elements = new java.util.ArrayList<>(), ids = new java.util.ArrayList<>();
+        for (int i = 0; i < cubes; i++) {
+            elements.add(cube("c" + i, "0,24,0", "4,28,4", "0,0,0", "0,0,0", i, 0));
+            ids.add("\"c" + i + "\"");
+        }
+        return ArmorModel.read("{\"resolution\":{\"width\":16,\"height\":16},\"elements\":[%s],\"outliner\":[%s],\"textures\":[%s]}"
+                .formatted(String.join(",", elements), group("head", "", String.join(",", ids)), String.join(",", textures)));
+    }
+
+    private static String group(String name, String extra, String children) {
+        return "{\"uuid\":\"%s\",\"name\":\"%s\",%s\"children\":[%s]}".formatted("id_" + name, name, extra, children);
+    }
+
+    /** Texture file and color for each texture key of the helmet. */
+    private static Map<String, String> helmetTextures(ArmorModel model) throws IOException {
+        PackBuilder pack = new PackBuilder();
+        pack.add("test", model);
+        Map<String, String> out = new java.util.TreeMap<>();
+        for (var t : json(pack.files(), "assets/catarmor/models/item/test_helmet.json").getAsJsonObject("textures").entrySet()) {
+            String path = t.getValue().getAsString().split(":")[1];
+            BufferedImage image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(pack.files().get("assets/catarmor/textures/" + path + ".png")));
+            if (!t.getKey().equals("particle")) out.put(t.getKey(), path.substring(path.lastIndexOf('/') + 1) + " " + Integer.toHexString(image.getRGB(0, 0)));
+        }
+        return out;
+    }
+
+    private static final int RED = 0xFFFF0000, BLUE = 0xFF0000FF, GREEN = 0xFF00FF00, WHITE = 0xFFFFFFFF;
+
+    @Test
+    void texturesWithTheSameNameKeepTheirImages() throws IOException {
+        ArmorModel m = head(2, plain("texture", RED), plain("texture.png", BLUE));
+        assertEquals(RED, m.textures().get(0).image().getRGB(0, 0));
+        assertEquals(BLUE, m.textures().get(1).image().getRGB(0, 0));
+        assertEquals(List.of(), m.warnings());
+        assertEquals(Map.of("0", "texture ffff0000", "1", "texture_2 ff0000ff"), helmetTextures(m));
+
+        // One glow belongs to every texture of that name, several are dealt out in order; both are a guess
+        m = head(2, plain("texture", RED), plain("texture", BLUE), plain("texture_e", GREEN));
+        for (int i = 0; i < 2; i++) assertEquals(GREEN, m.textures().get(i).glow().getRGB(0, 0));
+        assertEquals(1, m.warnings().size());
+        m = head(2, plain("texture", RED), plain("texture", BLUE), plain("texture_e", GREEN), plain("texture_e", WHITE));
+        assertEquals(GREEN, m.textures().get(0).glow().getRGB(0, 0));
+        assertEquals(WHITE, m.textures().get(1).glow().getRGB(0, 0));
+        assertEquals(1, m.warnings().size());
+        assertEquals(List.of(), head(2, plain("a", RED), plain("b", BLUE), plain("a_e", GREEN), plain("b_e", WHITE)).warnings());
+    }
+
+    @Test
+    void helmetTexturesNeverShareAFile() throws IOException {
+        assertEquals(Map.of("0", "gold ffff0000", "1", "gold_2 ff0000ff"), helmetTextures(head(2, plain("Gold", RED), plain("gold", BLUE))));
+        assertEquals(Map.of("0", "a_b ffff0000", "1", "a_b_2 ff0000ff", "2", "a_b_2_2 ff00ff00"),
+                helmetTextures(head(3, plain("a b", RED), plain("a_b", BLUE), plain("a_b_2", GREEN))));
+        // "gold E" becomes the path of the glow of "gold"
+        assertEquals(Map.of("0", "gold ffff0000", "0_e", "gold_e_2 ff00ff00", "1", "gold_e ff0000ff"),
+                helmetTextures(head(2, plain("gold", RED), plain("gold E", BLUE), plain("gold_e", GREEN))));
+        assertEquals(Map.of("0", "gold ffff0000", "0_e", "gold_e ff00ff00"), helmetTextures(head(1, plain("gold", RED), plain("gold_e", GREEN))));
+    }
+
+    @Test
+    void negativeInflateLikeBlockbench() throws IOException {
+        String plate = cube("a", "-3,14,-4", "3,20,-4", "0,0,0", "0,0,0", 0, 0).replace("\"type\"", "\"inflate\":-0.1,\"type\"");
+        ArmorModel m = ArmorModel.read(model(group("body", "", "\"a\""), plate));
+        assertEquals(0, m.cubes().get(0).half().distance(new Vector3d(2.9, 2.9, 0.1)), 1e-9);
+        assertRoundTrip(m, Piece.CHESTPLATE);
+    }
+
+    @Test
+    void piecesWithoutTexturedFacesAreLeftOut() throws IOException {
+        String bare = "{\"uuid\":\"%s\",\"name\":\"bare\",\"from\":[0,0,0],\"to\":[1,1,1],\"faces\":{\"north\":{\"uv\":[0,0,1,1],\"texture\":null},\"up\":{\"uv\":[0,0,1,1]}}}";
+        String elements = bare.formatted("x") + "," + bare.formatted("y") + "," + cube("a", "-3,14,-6", "3,20,-3", "0,0,0", "0,0,0", 0, 0);
+        ArmorModel m = ArmorModel.read(model(group("head", "", "\"x\"") + "," + group("right_boot", "", "\"y\"") + "," + group("body", "", "\"a\""), elements));
+        assertEquals(List.of("No cube of the helmet has a texture, so the set gets no helmet", "No cube of the boots has a texture, so the set gets no boots"), m.warnings());
+        PackBuilder pack = new PackBuilder();
+        assertEquals(List.of("chestplate"), pack.add("test", m));
+        assertTrue(pack.files().keySet().stream().noneMatch(f -> f.contains("helmet") || f.contains("boots")));
+        assertThrows(IOException.class, () -> ArmorModel.read(model(group("head", "", "\"x\""), elements)));
+    }
+
+    @Test
+    void groupsWithExportOffAreLeftOut() throws IOException {
+        String off = "\"export\":false,", a = cube("a", "-3,14,-6", "3,20,-3", "0,0,0", "0,0,0", 0, 0), elements = a + "," + a.replace("\"a\"", "\"b\"");
+        ArmorModel m = ArmorModel.read(model(group("body", "\"export\":true,", "\"a\"," + group("inner", off, "\"b\"")) + "," + group("head", off, "\"b\"") + "," + group("camera", off, ""), elements));
+        assertEquals(List.of("a"), m.cubes().stream().map(Cube::name).toList());
+        assertEquals(List.of(), m.warnings());
+
+        // Blockbench 5: the outliner only holds ids
+        String five = model("{\"uuid\":\"id_body\",\"children\":[\"a\",{\"uuid\":\"id_inner\",\"children\":[\"b\"]}]},{\"uuid\":\"id_head\",\"children\":[\"b\"]}", elements);
+        m = ArmorModel.read(five.replaceFirst("\\{", "{\"groups\":[" + group("body", "", "") + "," + group("inner", off, "") + "," + group("head", off, "") + "],"));
+        assertEquals(List.of("a"), m.cubes().stream().map(Cube::name).toList());
+        assertEquals(List.of(), m.warnings());
+
+        String nothing = assertThrows(IOException.class, () -> ArmorModel.read(model(group("body", off, "\"a\""), elements))).getMessage();
+        assertTrue(nothing.contains("Export"), nothing);
+    }
+
     /** mvn test -Dcatarmor.model=path/to/set.bbmodel checks a real model and writes its pack to target/pack. */
     @Test
     void realModel() throws IOException {

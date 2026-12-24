@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /** Collects the resource pack as path -> bytes. */
@@ -100,12 +99,12 @@ public final class PackBuilder {
     }
 
     private static void helmet(String set, ArmorModel model, Map<String, byte[]> out) throws IOException {
-        TreeSet<Integer> used = new TreeSet<>();
-        item(set + "_helmet", HelmetModel.build(model, NAMESPACE + ":item/" + set + "/", used), out);
+        Map<Integer, String> textures = new TreeMap<>();
+        item(set + "_helmet", HelmetModel.build(model, NAMESPACE + ":item/" + set + "/", textures), out);
         int n = model.textures().size();
-        for (int i : used) {
+        for (int i : textures.keySet()) {
             Texture t = model.textures().get(i % n);
-            String path = asset("textures/item/" + set + "/" + HelmetModel.textureName(model, i) + ".png");
+            String path = asset("textures/item/" + set + "/" + textures.get(i) + ".png");
             out.put(path, png(i < n ? t.image() : t.glow()));
             if (t.frames() == 1) continue;
             JsonObject animation = new JsonObject(), meta = new JsonObject();
