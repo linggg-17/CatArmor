@@ -1,91 +1,132 @@
 plugins {
-    id 'net.fabricmc.fabric-loom-remap' version '1.19.7'
+    id 'net.fabricmc.fabric-loom' version '1.19.7' apply false
 }
 
-version = '0.1.0'
-group = 'dev.catarmor'
-base.archivesName = 'CatArmor-Fabric-1.21.11'
-
-dependencies {
-    minecraft 'com.mojang:minecraft:1.21.11'
-    mappings loom.officialMojangMappings()
-    modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+/** The sources are written for 1.21.11. These are all the names that differ in the other versions. */
+def adapt(String line, String mc) {
+    def order = ['1.21.9', '1.21.11', '26.1', '26.2', '26.3'], at = order.indexOf(mc)
+    if (at < order.indexOf('1.21.11')) line = line.replaceAll(/\bIdentifier\b/, 'ResourceLocation').replace('renderer.rendertype.', 'renderer.').replaceAll(/\bRenderTypes\b/, 'RenderType')
+    if (at >= order.indexOf('26.1')) line = line.replace('entityCutout(', 'entityCutoutCull(') // the old name now draws both sides
+    if (at >= order.indexOf('26.2')) line = line.replace('game.getMainRenderTarget()', 'game.gameRenderer.mainRenderTarget()').replace('game.getOverlay()', 'game.gui.overlay()')
+            .replace('game.setScreen(', 'game.gui.setScreen(').replaceAll(/game\.screen\b/, 'game.gui.screen()').replace('game.options.hideGui = !game.options.hideGui', 'game.gui.hud.toggle()')
+    if (at >= order.indexOf('26.3')) line = line.replace('entityGlint()', 'patternedShieldGlint()').replace('outline, null)', 'outline)')
+    return line
 }
 
-// Starts a real client that wears the armor and takes screenshots:
-//   gradle runClientGameTest -Ppack=<pack.zip of the plugin> [-Pmods=<iris.jar>,<sodium.jar> -Plibs=<jars inside iris.jar>] [-Pshaderpack=<file.zip>]
-fabricApi {
-    configureTests {
-        createSourceSet = true
-        modId = 'catarmor-test'
-        enableGameTests = false
-        enableClientGameTests = true
+// Shared by both loaders. -Pmods=<folder> adds mods such as Iris, -Pshaderpack=<file.zip> turns a shader pack on, -Pwithout leaves CatArmor
+// out, -Pbackend=vulkan|opengl picks one from 26.2 on, -Pout=<name> keeps the pictures of several runs apart.
+ext.runDir = { String name -> layout.buildDirectory.dir("run/${findProperty('out') ?: name}").get().asFile }
+ext.clientArgs = { ['--width', '1280', '--height', '720'] + (findProperty('backend') ? ['--graphicsBackend', findProperty('backend')] : []) }
+ext.prepareClient = { Task task, String name, List jars = [] ->
+    def run = runDir(name), pack = findProperty('pack'), shaderpack = findProperty('shaderpack'), extra = findProperty('mods')
+    task.outputs.upToDateWhen { false }
+    task.doFirst {
+        ant.delete(dir: run)
+        copy {
+            from jars
+            if (extra) from fileTree(extra) { include '*.jar' }
+            into new File(run, 'mods')
+        }
+        copy { from pack; into new File(run, 'resourcepacks'); rename { 'catarmor.zip' } }
+        // On from the start, so that the game loads its files only once: 26.3 on Fabric sometimes crashes there, with or without CatArmor.
+        new File(run, 'options.txt').text = 'resourcePacks:["vanilla","file/catarmor.zip"]\n'
+        if (shaderpack) {
+            copy { from shaderpack; into new File(run, 'shaderpacks') }
+            new File(run, 'config').mkdirs()
+            new File(run, 'config/iris.properties').text = "enableShaders=true\nshaderPack=${file(shaderpack).name}\n"
+            // NeoForge checks every GPU call when it runs from a build, not for players. Iris cannot start with that on.
+            new File(run, 'config/neoforge-client.toml').text = 'enableB3DValidationLayer = false\n'
+        }
     }
 }
 
-dependencies {
-    modGametestImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
-    if (project.hasProperty('mods')) modLocalRuntime files(project.property('mods').split(','))
-    if (project.hasProperty('libs')) localRuntime files(project.property('libs').split(',')) // jars nested in those mods
-}
+configure(subprojects.findAll { it.name != 'neoforge' }) {
+    def mc = name, old = mc.startsWith('1.')
+    def accepts = property('minecraft').split(',') as List, range = accepts.size() == 1 ? mc : "$mc-${accepts.last()}"
 
-loom.runs.named('clientGameTest') {
-    if (project.hasProperty('pack')) vmArg "-Dcatarmor.pack=${project.property('pack')}"
-    vmArg '-Xmx2G'
-}
+    apply plugin: old ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+    version = '0.1.0'
+    group = 'dev.catarmor'
+    base.archivesName = "CatArmor-Fabric-$range"
 
-if (project.hasProperty('shaderpack')) tasks.matching { it.name in ['runClientGameTest', 'runFinishedMod'] }.configureEach {
-    def zip = file(project.property('shaderpack')), run = file('build/run/clientGameTest')
-    doFirst {
-        ant.copy(file: zip, todir: new File(run, 'shaderpacks'))
-        new File(run, 'config').mkdirs()
-        new File(run, 'config/iris.properties').text = "enableShaders=true\nshaderPack=${zip.name}\n"
+    dependencies {
+        minecraft "com.mojang:minecraft:${accepts.last()}"
+        if (old) mappings loom.officialMojangMappings()
+        add(old ? 'modImplementation' : 'implementation', 'net.fabricmc:fabric-loader:0.20.1')
     }
-}
 
-// The same test with the finished jar, the way players run it: gradle runFinishedMod -Ppack=... [-PmodsFolder=<folder>] [-Pshaderpack=...]
-configurations {
-    finishedRunMods
-}
+    def widener = rootProject.file("src/main/${old ? 'named' : 'official'}.accesswidener")
+    loom.accessWidenerPath = widener
+    java.toolchain.languageVersion = JavaLanguageVersion.of(old ? 21 : 25)
 
-dependencies {
-    finishedRunMods('net.fabricmc.fabric-api:fabric-client-gametest-api-v1:4.3.5+bfe9fcf43e') { transitive = false }
-    if (!project.hasProperty('modsFolder')) finishedRunMods 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
-}
+    // The plugin writes the texture and the mod reads it: both use the same reader.
+    def renamed = tasks.register('renamedSources', Sync) {
+        from(rootProject.file('../src/main/java')) { include 'dev/catarmor/ArmorData.java'; into 'main' }
+        from(rootProject.file('src/main/java')) { into 'main' }
+        from(rootProject.file('src/gametest/java')) { into 'gametest' }
+        inputs.file rootProject.file('build.gradle')
+        filter { adapt(it, mc) }
+        filteringCharset = 'UTF-8'
+        into layout.buildDirectory.dir('sources')
+    }
+    sourceSets {
+        main {
+            java.srcDirs = [renamed.map { new File(it.destinationDir, 'main') }]
+            resources.srcDirs = [rootProject.file('src/main/resources')]
+        }
+        gametest {
+            java.srcDirs = [renamed.map { new File(it.destinationDir, 'gametest') }]
+            resources.srcDirs = [rootProject.file('src/gametest/resources')]
+            compileClasspath += main.compileClasspath
+        }
+    }
+    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+    tasks.withType(ProcessResources).configureEach {
+        def values = [version: project.version, java: old ? 21 : 25, loader: old ? '0.17.0' : '0.18.4', first: accepts.first(), last: accepts.last()]
+        inputs.properties values
+        filesMatching(['fabric.mod.json', '*.mixins.json', 'META-INF/neoforge.mods.toml']) { expand values }
+    }
 
-def testJar = tasks.register('testJar', Jar) {
-    archiveClassifier = 'test-dev'
-    destinationDirectory = layout.buildDirectory.dir('test-jars')
-    from sourceSets.gametest.output
-}
-def remapTestJar = tasks.register('remapTestJar', net.fabricmc.loom.task.RemapJarTask) {
-    inputFile = testJar.flatMap { it.archiveFile }
-    archiveClassifier = 'test'
-    destinationDirectory = layout.buildDirectory.dir('test-jars')
-    addNestedDependencies = false
-}
-tasks.register('runFinishedMod', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
-    runDir = file('build/run/clientGameTest')
-    mods.from(remapTestJar, configurations.finishedRunMods)
-    if (project.hasProperty('modsFolder')) mods.from(fileTree(project.property('modsFolder')) { include '*.jar' })
-    jvmArgs.addAll('-Dfabric.client.gametest', '-Xmx2G')
-    if (project.hasProperty('pack')) jvmArgs.add("-Dcatarmor.pack=${project.property('pack')}")
-}
+    tasks.named('processResources') { from(widener) { rename { 'catarmor.accesswidener' } } }
 
-loom {
-    accessWidenerPath = file('src/main/resources/catarmor.accesswidener')
-}
+    // NeoForge runs on Mojang's names, which is what the compiler gives; for Fabric before 26.1 Loom translates them.
+    def fabric = old ? 'remapJar' : 'jar'
+    tasks.named('jar') {
+        from rootProject.file('../LICENSE')
+        exclude 'META-INF/neoforge.mods.toml', 'META-INF/accesstransformer.cfg'
+    }
+    def neoforge = tasks.register('neoforgeJar', Jar) {
+        archiveBaseName = "CatArmor-NeoForge-$range"
+        from sourceSets.main.output, rootProject.file('../LICENSE')
+        exclude 'fabric.mod.json', 'catarmor.accesswidener'
+    }
+    def jars = tasks.register('jars', Sync) {
+        from tasks.named(fabric), neoforge
+        into rootProject.layout.buildDirectory.dir("jars/$mc")
+    }
+    tasks.named('assemble') { dependsOn jars }
 
-// The plugin writes the texture and the mod reads it: both use the same reader.
-sourceSets.main.java {
-    srcDir '../src/main/java'
-    include 'dev/catarmor/ArmorData.java', 'dev/catarmor/mod/**'
-}
+    // The test is a mod too, in the same two forms.
+    def testJar = tasks.register('testJar', Jar) {
+        archiveClassifier = 'test'
+        destinationDirectory = layout.buildDirectory.dir('test')
+        from sourceSets.gametest.output
+    }
+    def fabricTest = !old ? testJar : tasks.register('remapTestJar', net.fabricmc.loom.task.RemapJarTask) {
+        inputFile = testJar.flatMap { it.archiveFile }
+        archiveClassifier = 'test-fabric'
+        destinationDirectory = layout.buildDirectory.dir('test')
+        addNestedDependencies = false
+    }
 
-java {
-    toolchain.languageVersion = JavaLanguageVersion.of(21)
-}
-
-jar {
-    from('../LICENSE')
+    // A real Fabric client with the finished jar: gradle :26.1:runFabric -Pmc=26.1.2 -Ppack=<pack.zip of the plugin>
+    tasks.register('runFabric', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        minecraftVersion = findProperty('mc') ?: accepts.last()
+        if (project.hasProperty('without')) mods.setFrom()
+        mods.from fabricTest
+        rootProject.ext.prepareClient(it, "fabric-${minecraftVersion.get()}")
+        runDir = rootProject.ext.runDir("fabric-${minecraftVersion.get()}")
+        jvmArgs.add '-Xmx2G'
+        programArgs.addAll rootProject.ext.clientArgs()
+    }
 }

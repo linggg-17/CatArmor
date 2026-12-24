@@ -9,7 +9,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -35,6 +34,7 @@ public final class ArmorMesh {
     /** Per quad: 4 positions, 4 UVs, normal, then frames, ticks per frame, columns and the UV step of one column and one row. */
     private static final int QUAD = 28;
     private static final int COLOR = 0, GLOW = 1, FOIL = 2;
+    private static final int FULL_BRIGHT = 0xF000F0; // the game keeps this number in another class from 26.1 on
     static final Map<Identifier, Optional<ArmorMesh>> CACHE = new HashMap<>();
 
     private final int piece;
@@ -92,7 +92,7 @@ public final class ArmorMesh {
         submit(COLOR, RenderTypes.entityCutout(texture), model, state, pose, collector, light, outline, order);
         // shortcut: at full brightness instead of glowing for real under a shader pack. Packs without a program for glowing eyes, such
         // as Sildur's, draw eyes() black. Use eyes() for the others once Iris tells which programs a pack has.
-        if (glow != null && shaderPackInUse()) submit(GLOW, RenderTypes.entityCutout(glow), model, state, pose, collector, LightTexture.FULL_BRIGHT, 0, order + 1);
+        if (glow != null && shaderPackInUse()) submit(GLOW, RenderTypes.entityCutout(glow), model, state, pose, collector, FULL_BRIGHT, 0, order + 1);
         else if (glow != null) submit(GLOW, RenderTypes.eyes(glow), model, state, pose, collector, light, 0, order + 1);
         if (foil) submit(FOIL, RenderTypes.entityGlint(), model, state, pose, collector, light, 0, order + 2);
     }

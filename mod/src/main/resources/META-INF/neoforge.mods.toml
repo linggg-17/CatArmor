@@ -1,0 +1,16 @@
+license = "MIT"
+
+[[mods]]
+modId = "catarmor"
+version = "${version}"
+displayName = "CatArmor"
+description = "Draws the 3D armor of CatArmor servers as real models, so it also works with shader packs. Without this mod the server's resource pack still shows armor."
+
+[[mixins]]
+config = "catarmor.mixins.json"
+
+[[dependencies.catarmor]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${first},${last}]"
+side = "CLIENT"

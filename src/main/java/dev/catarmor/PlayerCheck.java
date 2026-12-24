@@ -43,7 +43,7 @@ final class PlayerCheck {
         if (!packs.contains(Status.SUCCESSFULLY_LOADED)) return "The client is still downloading the pack. Check again in a moment.";
         if (protocol < V1_21_4) return "This client is older than 1.21.4 and cannot read the armor in the pack. It shows the plain base item, or nothing.";
         if (protocol < V1_21_6 || protocol > V26_3) return "This player sees the flat version of the armor. 3D needs a client from 1.21.6 to 26.3.";
-        return "This player should see 3D armor. If it looks flat: turn off shader packs (Iris, OptiFine) or, on 1.21.11, install the CatArmor client mod, and set Glint Strength above 0% in Options > Accessibility.";
+        return "This player should see 3D armor. If it looks flat: turn off shader packs (Iris, OptiFine) or, from 1.21.9 to 26.3, install the CatArmor client mod, and set Glint Strength above 0% in Options > Accessibility.";
     }
 
     /** ViaVersion knows the real client version, the server itself only sees its own. */

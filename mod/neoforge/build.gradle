@@ -1,0 +1,34 @@
+// A real NeoForge client with the finished jar: gradle :neoforge:runClient -Pmc=26.1.2 -Ppack=<pack.zip of the plugin>
+plugins {
+    id 'net.neoforged.moddev' version '2.0.151'
+}
+
+def mc = findProperty('mc') ?: '26.3'
+def home = rootProject.subprojects.find { it.name != 'neoforge' && mc in it.property('minecraft').split(',') }
+if (home == null) throw new GradleException("CatArmor has no mod for Minecraft $mc")
+
+evaluationDependsOn(home.path)
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(mc.startsWith('1.') ? 21 : 25)
+
+neoForge {
+    enable {
+        version = home.property('neoforge').split(',')[home.property('minecraft').split(',').findIndexOf { it == mc }]
+        disableRecompilation = true
+    }
+    runs {
+        client {
+            client()
+            gameDirectory = rootProject.ext.runDir("neoforge-$mc")
+            jvmArguments = ['-Xmx2G']
+            programArguments = rootProject.ext.clientArgs()
+        }
+    }
+}
+
+tasks.named('runClient') {
+    def mods = [home.tasks.named('testJar')]
+    if (!project.hasProperty('without')) mods << home.tasks.named('neoforgeJar')
+    dependsOn mods
+    rootProject.ext.prepareClient(it, "neoforge-$mc", mods)
+}
