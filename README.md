@@ -82,6 +82,7 @@ It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API. There is n
 - Without the client mod, the enchantment glint does not show on 3D armor, and armor on entities scaled above normal size may be cut off at the edges.
 - Armor trims do not show on 3D armor when the client mod draws it.
 - From 26.1 on, baby mobs show only the helmet: the game gave them a body of their own shape, with its own armor textures. Players are not affected.
+- 26.2 with the graphics API set to Vulkan (experimental, not the default) shows the flat armor without the client mod. So does 26.2 or newer on an OpenGL driver without `GL_ARB_shader_draw_parameters`.
 - With the client mod and a shader pack, glowing parts are drawn at full brightness; they do not give off light.
 - Another resource pack that changes `assets/minecraft/shaders/core/entity` turns 3D off. `/catarmor check` finds this when that pack is merged into yours.
 

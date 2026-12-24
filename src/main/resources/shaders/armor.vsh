@@ -1,8 +1,16 @@
-// CatArmor (MIT). PackBuilder puts this into the entity.vsh of every supported game version, which defines CA_LINK, CA_VERTEX and CA_LIGHTMAP.
+// CatArmor (MIT). PackBuilder puts this into the entity.vsh of every supported game version, which defines CA_LINK, CA_VERTEX and CA_LIGHTMAP,
+// and CA_BASE where the driver tells the first vertex of a draw.
 #ifdef CA_REVERSED // depth runs from 1 at the near plane down to 0 or -1
 #define CA_NEAR 1.0
 #else
 #define CA_NEAR (-1.0)
+#endif
+
+#ifndef CA_BASE
+#define CA_BASE 0
+#ifdef CA_REVERSED // from 26.2 on a draw starts at any vertex, so corners cannot be told apart without CA_BASE
+#define CA_FLAT
+#endif
 #endif
 
 uniform sampler2D Sampler0;
@@ -40,11 +48,14 @@ int caFaceOf(ivec2 uv, int corner, int left, int width, bool mirrored) {
 // limb, so a vertex knows the armor lies in a cylinder around its own corner even though it cannot know how the limb is turned.
 // The rectangle carries the exact corner positions of the face; from those the fragment shader rebuilds the limb.
 bool caVertex() {
+#ifdef CA_FLAT
+    return false;
+#endif
     // Way out for weak devices: Glint Strength at 0% in the accessibility options gives flat armor at vanilla cost.
     if (GlintAlpha == 0.0 || caRead(0) != 0xCA7A12 || caRead(1) != 0x3DA202) return false;
 
     int piece = caRead(2) & 255; // 0 chestplate, 1 leggings, 2 boots
-    int corner = CA_VERTEX & 3;
+    int corner = (CA_VERTEX - CA_BASE) & 3;
     ivec2 uv = ivec2(floor(UV0 * vec2(64.0, 32.0) + 0.5));
     int limb = 0, face = caFaceOf(uv, corner, 20, 8, false);
     int left = piece == 0 ? 44 : 4;

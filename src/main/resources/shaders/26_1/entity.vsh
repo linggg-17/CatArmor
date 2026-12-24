@@ -1,4 +1,5 @@
 #version 330
+#extension GL_ARB_shader_draw_parameters : enable
 
 #if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
 #moj_import <minecraft:light.glsl>
@@ -28,6 +29,9 @@ uniform sampler2D Sampler2;
 #define CA_LINK(n)
 #moj_import <minecraft:globals.glsl>
 #define CA_VERTEX gl_VertexID
+#if defined(GL_ARB_shader_draw_parameters) && !defined(VULKAN) // for Vulkan the game needs #version 440, which its OpenGL refuses
+#define CA_BASE gl_BaseVertexARB
+#endif
 #define CA_LIGHTMAP sample_lightmap(Sampler2, UV2)
 //#armor
 #else

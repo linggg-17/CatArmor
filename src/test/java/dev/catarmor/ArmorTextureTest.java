@@ -150,6 +150,7 @@ class ArmorTextureTest {
             String shader = new String(files.get(s.overlay() + "/assets/minecraft/shaders/core/entity." + f), StandardCharsets.UTF_8);
             assertTrue(shader.startsWith("#version") && shader.contains("caLimb") && !shader.contains("//#armor"), s.versions());
             assertEquals(s.reversed(), shader.contains("#define CA_REVERSED"), s.versions());
+            if (s.reversed() && f.equals("vsh")) assertTrue(shader.contains("#define CA_BASE gl_BaseVertexARB"), "a draw starts at any vertex: " + s.versions());
         }
     }
 

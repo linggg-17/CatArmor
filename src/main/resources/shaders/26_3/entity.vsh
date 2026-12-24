@@ -1,5 +1,9 @@
-#version 330
+#version 450
 #extension GL_ARB_separate_shader_objects : require
+#ifdef RENDERPEARL_INSTANCE_INDEX_INCLUDES_BASE_INSTANCE // the game sets this where the driver has draw parameters
+#extension GL_ARB_shader_draw_parameters : require
+#define CA_BASE gl_BaseVertexARB
+#endif
 
 #if defined(PER_FACE_LIGHTING) || !defined(NO_CARDINAL_LIGHTING)
 #include <minecraft:light.glsl>
