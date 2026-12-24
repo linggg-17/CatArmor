@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /** The head group as an ordinary item model: no shader involved, so every client that has the pack shows it. */
 final class HelmetModel {
@@ -24,8 +25,9 @@ final class HelmetModel {
     private static final Vector3d OFFSET = new Vector3d(8, 4, 8);
     private static final double GLOW_OFFSET = 0.02;
 
-    /** @param used receives every texture index the model needs; glow textures are index + textures.size() */
-    static JsonObject build(ArmorModel model, String texturePrefix, java.util.Set<Integer> used) throws IOException {
+    /** @param files receives the file name of every texture the model needs by index; glow textures are index + textures.size() */
+    static JsonObject build(ArmorModel model, String texturePrefix, Map<Integer, String> files) throws IOException {
+        TreeSet<Integer> used = new TreeSet<>();
         List<Cube> cubes = model.cubes(Bone.HEAD);
         JsonArray elements = new JsonArray();
         Map<String, String> textures = new TreeMap<>();
@@ -51,7 +53,10 @@ final class HelmetModel {
         }
         for (int i : used) {
             int n = model.textures().size();
-            textures.put(i < n ? String.valueOf(i) : i - n + "_e", texturePrefix + textureName(model, i));
+            String name = textureName(model, i), file = name;
+            for (int k = 2; files.containsValue(file); k++) file = name + "_" + k;
+            files.put(i, file);
+            textures.put(i < n ? String.valueOf(i) : i - n + "_e", texturePrefix + file);
         }
         JsonObject out = new JsonObject(), t = new JsonObject();
         textures.forEach(t::addProperty);
@@ -63,7 +68,7 @@ final class HelmetModel {
         return out;
     }
 
-    static String textureName(ArmorModel model, int index) {
+    private static String textureName(ArmorModel model, int index) {
         int n = model.textures().size();
         return model.textures().get(index % n).name().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_") + (index < n ? "" : "_e");
     }

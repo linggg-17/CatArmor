@@ -65,7 +65,9 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
                 warnings.add("A cube outside every group was skipped");
                 continue;
             }
-            String name = group(e.getAsJsonObject(), groups).get("name").getAsString();
+            JsonObject group = group(e.getAsJsonObject(), groups);
+            if (!exported(group)) continue;
+            String name = group.get("name").getAsString();
             Bone bone;
             try {
                 bone = Bone.valueOf(name.toUpperCase(java.util.Locale.ROOT));
@@ -75,8 +77,20 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
             }
             walk(e.getAsJsonObject(), bone, new Matrix4d(), elements, groups, textures, cubes, warnings);
         }
-        if (cubes.isEmpty()) throw new IOException("no cubes inside the armor groups (head, body, waist, right_arm, ...)");
+        if (cubes.isEmpty()) throw new IOException("no cubes with Export turned on inside the armor groups (head, body, waist, right_arm, ...)");
+        dropInvisible("helmet", cubes, warnings, Bone.HEAD);
+        for (Piece piece : Piece.values()) dropInvisible(piece.id, cubes, warnings, piece.bones);
+        if (cubes.isEmpty()) throw new IOException("no cube inside the armor groups has a texture");
         return new ArmorModel(textures, cubes, warnings);
+    }
+
+    /** A piece without a single textured face would be an item nobody can see. */
+    private static void dropInvisible(String piece, List<Cube> cubes, List<String> warnings, Bone... bones) {
+        List<Bone> wanted = java.util.Arrays.asList(bones);
+        List<Cube> own = cubes.stream().filter(c -> wanted.contains(c.bone)).toList();
+        if (own.isEmpty() || own.stream().flatMap(c -> java.util.Arrays.stream(c.faces)).anyMatch(java.util.Objects::nonNull)) return;
+        warnings.add("No cube of the " + piece + " has a texture, so the set gets no " + piece);
+        cubes.removeAll(own);
     }
 
     public List<Cube> cubes(Bone... bones) {
@@ -94,11 +108,11 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
         Matrix4d matrix = rotateAround(parent, group(node, groups));
         for (JsonElement child : node.getAsJsonArray("children")) {
             if (child.isJsonObject()) {
-                walk(child.getAsJsonObject(), bone, matrix, elements, groups, textures, out, warnings);
+                if (exported(group(child.getAsJsonObject(), groups))) walk(child.getAsJsonObject(), bone, matrix, elements, groups, textures, out, warnings);
                 continue;
             }
             JsonObject e = elements.get(child.getAsString());
-            if (e == null || e.has("export") && !e.get("export").getAsBoolean()) continue;
+            if (e == null || !exported(e)) continue;
             String name = e.has("name") ? e.get("name").getAsString() : "cube";
             if (e.has("type") && !e.get("type").getAsString().equals("cube")) {
                 warnings.add("'" + name + "' is a " + e.get("type").getAsString() + ", only cubes are supported");
@@ -108,7 +122,7 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
             double inflate = e.has("inflate") ? e.get("inflate").getAsDouble() : 0;
             Matrix4d m = rotateAround(matrix, e);
             Vector3d center = m.transformPosition(new Vector3d(from).add(to).mul(0.5)).sub(bone.pivot);
-            Vector3d half = new Vector3d(to).sub(from).mul(0.5).absolute().add(inflate, inflate, inflate);
+            Vector3d half = new Vector3d(to).sub(from).mul(0.5).add(inflate, inflate, inflate).absolute(); // Blockbench turns a negative size inside out
             Face[] faces = new Face[6];
             JsonObject json = e.getAsJsonObject("faces");
             for (int i = 0; i < 6; i++) {
@@ -137,7 +151,7 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
 
     private static List<Texture> readTextures(JsonObject root, List<String> warnings) throws IOException {
         JsonObject resolution = root.getAsJsonObject("resolution");
-        Map<String, BufferedImage> images = new HashMap<>();
+        Map<String, List<BufferedImage>> images = new HashMap<>(); // names may repeat
         List<JsonObject> list = new ArrayList<>();
         for (JsonElement e : root.getAsJsonArray("textures")) {
             JsonObject t = e.getAsJsonObject();
@@ -146,13 +160,18 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
             if (!source.startsWith("data:") || comma < 0) throw new IOException("texture '" + t.get("name").getAsString() + "' is not embedded in the .bbmodel");
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(source.substring(comma + 1))));
             if (image == null) throw new IOException("texture '" + t.get("name").getAsString() + "' is not a readable image");
-            images.put(baseName(t), image);
+            images.computeIfAbsent(baseName(t), k -> new ArrayList<>()).add(image);
             list.add(t);
         }
         List<Texture> out = new ArrayList<>();
+        Map<String, Integer> seen = new HashMap<>();
         for (JsonObject t : list) {
             String name = baseName(t);
-            BufferedImage image = images.get(name), glow = images.get(name + "_e");
+            int nth = seen.merge(name, 1, Integer::sum) - 1;
+            List<BufferedImage> same = images.get(name), glows = images.getOrDefault(name + "_e", List.of());
+            BufferedImage image = same.get(nth), glow = glows.isEmpty() ? null : glows.get(Math.min(nth, glows.size() - 1));
+            if (nth == 0 && glow != null && same.size() + glows.size() > 2)
+                warnings.add("Several textures are named '" + name + "' or '" + name + "_e', so CatArmor has to guess which glow belongs to which; give them different names");
             double uvWidth = number(t, "uv_width", resolution.get("width").getAsDouble());
             double uvHeight = number(t, "uv_height", resolution.get("height").getAsDouble());
             int frameHeight = Math.max(1, (int) Math.round(image.getWidth() * uvHeight / uvWidth));
@@ -180,6 +199,10 @@ public record ArmorModel(List<Texture> textures, List<Cube> cubes, List<String> 
 
     private static JsonObject group(JsonObject node, Map<String, JsonObject> groups) {
         return groups.getOrDefault(node.get("uuid").getAsString(), node);
+    }
+
+    private static boolean exported(JsonObject o) {
+        return !o.has("export") || o.get("export").getAsBoolean();
     }
 
     private static Matrix4d rotateAround(Matrix4d parent, JsonObject o) {
