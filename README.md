@@ -60,16 +60,26 @@ ItemsAdder armor made the old way, with colored leather, needs that shader and w
 
 ## Client mod (optional)
 
-Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small Fabric mod, `CatArmor-Fabric`. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
+Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small mod for Fabric and NeoForge. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
 
-It needs Fabric Loader 0.17 and Minecraft 1.21.11, and no Fabric API. There is no mod for other versions yet.
+Take the jar for your loader and Minecraft version:
+
+| Minecraft | Fabric | NeoForge |
+|---|---|---|
+| 1.21.9, 1.21.10 | `CatArmor-Fabric-1.21.9-1.21.10` | `CatArmor-NeoForge-1.21.9-1.21.10` |
+| 1.21.11 | `CatArmor-Fabric-1.21.11` | `CatArmor-NeoForge-1.21.11` |
+| 26.1, 26.1.1, 26.1.2 | `CatArmor-Fabric-26.1-26.1.2` | `CatArmor-NeoForge-26.1-26.1.2` |
+| 26.2 | `CatArmor-Fabric-26.2` | `CatArmor-NeoForge-26.2` |
+| 26.3 | `CatArmor-Fabric-26.3` | `CatArmor-NeoForge-26.3` |
+
+On Fabric it needs Fabric Loader 0.17 (0.18.4 from 26.1 on), but no Fabric API. NeoForge itself only has beta versions for 1.21.9, 26.1 and 26.1.1. There is no mod for 1.21.6 to 1.21.8.
 
 ## Who sees what
 
 | Player | Sees |
 |---|---|
 | Java 1.21.6 to 26.3 | 3D armor |
-| Java 1.21.11 with the client mod, shader pack or not | 3D armor |
+| Java 1.21.9 to 26.3 with the client mod, shader pack or not | 3D armor |
 | Java 1.21.4 and 1.21.5, and newer than 26.3 | flat armor, 3D helmet |
 | Java with a shader pack (Iris), without the mod | flat armor, 3D helmet |
 | Refused the pack, or it failed to load | no body armor |
@@ -93,7 +103,17 @@ The model is stored inside the armor texture. The shader turns two faces of each
 
 `mvn package`, with Java 21. It compiles against the oldest supported Paper API; `mvn test -Dpaper.version=26.3.build.278-stable -Dmaven.compiler.release=25` (Java 25) checks the newest. `tools/shader-test` compares the shader with the original model in a browser; it needs the files of `assets/minecraft/shaders/include` from your own client in `tools/shader-test/vanilla`.
 
-The client mod is in `mod` and builds with Gradle 9.8 and Java 25: `gradle build`. `gradle runClientGameTest -Ppack=<pack.zip>` starts a real client, dresses it and takes every picture twice, by the shader and by the mod; `mod/compare.py` compares them.
+The client mod is in `mod` and builds with Gradle 9.8 and Java 25 (and 21 for the versions before 26.1). `gradle build` puts all jars into `mod/build/jars`. The sources are written for 1.21.11; `mod/build.gradle` lists the few names that differ in the other versions, and `gradle.properties` in each version folder lists the Minecraft versions its jars accept.
+
+This starts a real client with the finished jar, dresses it and takes every picture twice, by the shader and by the mod:
+
+```
+gradle :26.1:runFabric -Pmc=26.1.2 -Ppack=<pack.zip of the plugin>
+gradle :neoforge:runClient -Pmc=26.1.2 -Ppack=<pack.zip of the plugin>
+python compare.py build/run/fabric-26.1.2/screenshots
+```
+
+Add `-Pmods=<folder with Iris and Sodium> -Pshaderpack=<file.zip>` for a shader pack, `-Pbackend=vulkan` for Vulkan (from 26.2 on, on NeoForge from 26.3 on), `-Pwithout` to leave CatArmor out and see vanilla armor as the game draws it, and `-Pout=<name>` to keep the pictures of several runs.
 
 ## License
 

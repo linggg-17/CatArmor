@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "dev.catarmor.test.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "client": ["CreateWorldScreenMixin", "MinecraftMixin", "SharedConstantsMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

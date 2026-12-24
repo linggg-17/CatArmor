@@ -1,0 +1,8 @@
+license = "MIT"
+
+[[mods]]
+modId = "catarmor_test"
+version = "1.0.0"
+
+[[mixins]]
+config = "catarmor-test.mixins.json"

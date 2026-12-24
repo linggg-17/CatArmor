@@ -6,3 +6,6 @@ pluginManagement {
     }
 }
 rootProject.name = 'catarmor-mod'
+// One project per pair of jars. Its gradle.properties lists the Minecraft versions the jars accept, each with the NeoForge that was tested.
+include '1.21.9', '1.21.11', '26.1', '26.2', '26.3'
+include 'neoforge' // only starts NeoForge clients
