@@ -13,9 +13,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -67,17 +69,17 @@ final class PackFiles {
         return bytes.toByteArray();
     }
 
-    /** Replaces the folder, so sets that were removed also disappear from the pack. */
+    /** Sets that were removed also disappear from the folder, but last: a locked file on Windows then leaves too much behind instead of too little. */
     private static void unpack(Path folder, Map<String, byte[]> files) throws IOException {
-        if (Files.exists(folder)) {
-            try (Stream<Path> old = Files.walk(folder)) {
-                for (Path p : old.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
-            }
-        }
+        Set<Path> current = new HashSet<>();
         for (Map.Entry<String, byte[]> f : files.entrySet()) {
             Path path = folder.resolve(f.getKey());
             Files.createDirectories(path.getParent());
             Files.write(path, f.getValue());
+            for (Path p = path; current.add(p) && !p.equals(folder); ) p = p.getParent();
+        }
+        try (Stream<Path> all = Files.walk(folder)) {
+            for (Path p : all.sorted(Comparator.reverseOrder()).toList()) if (!current.contains(p)) Files.delete(p);
         }
     }
 
