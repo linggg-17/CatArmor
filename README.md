@@ -30,6 +30,8 @@ Any plugin that can set item components works:
 - `item_model`: `catarmor:<set>_<piece>`
 - `equippable`: slot, and for chestplate, leggings and boots `asset_id: catarmor:<set>_<piece>`. Leave `asset_id` out for the helmet.
 
+[docs/example.md](docs/example.md) (Vietnamese) shows how to move a pack made for MythicArmors to CatArmor, with ItemsAdder or Nexo.
+
 ## Model rules
 
 - Top level groups: `head body waist left_arm right_arm left_leg right_leg left_boot right_boot`. Leave out what you do not need.
