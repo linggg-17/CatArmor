@@ -2,6 +2,10 @@
 
 3D armor for Paper and Folia servers, made straight from Blockbench. Players without mods see it, and clients that cannot show 3D get flat armor instead of nothing.
 
+![A player in full 3D armor with horns, antlers and a glowing belt, without a shader pack](docs/images/armor.jpg)
+
+*Without a shader pack. The armor in these pictures is an example and does not come with CatArmor.*
+
 **Status: early.** One jar for Paper and Folia, 1.21.6 to 26.3. Clients from 1.21.6 to 26.3 see 3D. Clients on 1.21.4 and 1.21.5, and newer than 26.3, get the flat armor.
 
 ## Use
@@ -78,6 +82,11 @@ resource-pack:
 ## Client mod (optional)
 
 Shader packs such as those for Iris replace every shader of the game, so no resource pack can show 3D armor under them. For players who want both there is a small mod for Fabric and NeoForge. It reads the armor out of the same resource pack and draws it as real models: with shadows under a shader pack, with the enchantment glint, and without the cost of the armor shader. The server needs nothing extra, and players without the mod see what they saw before.
+
+| ![The same 3D armor in fog under a shader pack](docs/images/shader-pack-1.jpg) | ![The same 3D armor at sunrise under a shader pack, with shading and a glowing belt](docs/images/shader-pack-2.jpg) |
+|---|---|
+
+*With a shader pack and the client mod.*
 
 Take the jar for your loader and Minecraft version:
 
